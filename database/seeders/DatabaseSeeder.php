@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('password'),
         ]);
 
-        $this->call(SalesDemoSeeder::class);
+        $this->call(SyntheticDatasetSeeder::class);
+        $this->call(DevelopmentQuickAccessSeeder::class);
     }
 }

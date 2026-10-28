@@ -30,8 +30,8 @@ type QuotaLedgerEntry = {
     farmer_name: string;
     commodity_name: string;
     cycle_name: string;
-    allocated_qty: number;
-    disbursed_qty: number;
+    allocated_quantity: number;
+    disbursed_quantity: number;
 };
 
 type ZoneSummary = {
@@ -450,14 +450,14 @@ export default function SubsidyDashboard({
 
                                                     <td className="px-5 py-4 font-medium text-[#344b3b]">
                                                         {Number(
-                                                            entry.allocated_qty,
+                                                            entry.allocated_quantity,
                                                         ).toLocaleString()}{' '}
                                                         MT
                                                     </td>
 
                                                     <td className="px-5 py-4 font-bold text-[#176b45]">
                                                         {Number(
-                                                            entry.disbursed_qty,
+                                                            entry.disbursed_quantity,
                                                         ).toLocaleString()}{' '}
                                                         MT
                                                     </td>

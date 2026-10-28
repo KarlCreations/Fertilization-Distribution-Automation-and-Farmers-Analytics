@@ -1,9 +1,11 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Activity,
+    AlertTriangle,
     Bell,
     BriefcaseBusiness,
     CalendarClock,
+    ChartNoAxesCombined,
     CheckCircle2,
     CircleHelp,
     Clock,
@@ -15,6 +17,7 @@ import {
     Plus,
     Search,
     ShieldCheck,
+    Truck,
     UserCheck,
     UsersRound,
     WalletCards,
@@ -32,6 +35,10 @@ import { type SharedData } from '@/types';
 type Role = 'inventory' | 'sales' | 'finance' | 'hr' | 'subsidy' | 'field_operations';
 
 type DashboardData = {
+    newRegisteredFarmers?: Array<{ id: number; full_name: string; phone: string | null; created_at: string; zone_name: string | null }>;
+    customMetrics?: Array<{ label: string; value: number; suffix: string }>;
+    alerts?: Array<{ title: string; detail: string; tone: 'critical' | 'warning' }>;
+    monthlyDemand?: Array<{ name: string; demandQuantity: number; onHandQuantity: number; status: string }>;
     metrics: {
         workforceRoster: number;
         fieldReadiness: number;
@@ -89,7 +96,7 @@ type DashboardData = {
         department: string;
         total: number;
     }>;
-    zones: Array<{ id: number; name: string; zone_no: number }>;
+    zones: Array<{ id: number; name: string; zone_number: number }>;
     depots: Array<{ id: number; name: string; code: string }>;
 };
 
@@ -146,6 +153,66 @@ const dashboardContent: Record<Role, { title: string; description: string; metri
 
 const metricIcons = [UsersRound, MapPinned, ShieldCheck, FileText];
 
+const visualPlans: Record<Role, Array<{ title: string; type: string; description: string }>> = {
+    inventory: [
+        { title: 'Stock position', type: 'Clustered bar chart', description: 'On-hand quantity compared with capacity and reorder thresholds.' },
+        { title: 'Stock movement', type: 'Line chart', description: 'Inbound, outbound, and restocking activity over time.' },
+    ],
+    sales: [
+        { title: 'Sales trend', type: 'Line chart', description: 'Revenue, volume, and transactions by month.' },
+        { title: 'Sales by area', type: 'Map / bar chart', description: 'Sales performance by zone, depot, and distributor.' },
+    ],
+    finance: [
+        { title: 'Financial position', type: 'KPI cards', description: 'Revenue, expenses, outstanding payments, and net position.' },
+        { title: 'Revenue versus expenses', type: 'Combo chart', description: 'Monthly income and expense comparison.' },
+    ],
+    hr: [
+        { title: 'Workforce status', type: 'KPI cards', description: 'Roster, attendance exceptions, leave, and field readiness.' },
+        { title: 'Staffing by zone', type: 'Bar chart', description: 'Employee allocation and workforce coverage by zone.' },
+    ],
+    subsidy: [
+        { title: 'Subsidy utilization', type: 'Gauge / KPI', description: 'Allocated fertilizer compared with disbursed quantities.' },
+        { title: 'Farmer coverage', type: 'Map / heatmap', description: 'Registered and served farmers by operational zone.' },
+    ],
+    field_operations: [
+        { title: 'Assignment status', type: 'Stacked bar chart', description: 'Scheduled, in-progress, completed, and overdue activities.' },
+        { title: 'Field workload', type: 'Bar chart', description: 'Assignments and completion rates by employee and zone.' },
+    ],
+};
+
+function PowerBiVisualPlan({ role }: { role: Role }) {
+    return (
+        <section className="mt-6" aria-label="Power BI visualization plan">
+            <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                    <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Power BI visualization containers</h2>
+                    <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Planned visuals for this overview dashboard.</p>
+                </div>
+                <span className="rounded-full bg-[#f2f4f7] px-2.5 py-1 text-[10px] font-medium text-[#667085]">Planned visuals</span>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+                {visualPlans[role].map((visual) => (
+                    <article key={visual.title} className="rounded-lg border border-dashed border-[#b2ddff] bg-white p-4 dark:border-blue-900 dark:bg-gray-900">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="text-sm font-semibold text-[#101828] dark:text-white">{visual.title}</h3>
+                                <p className="mt-1 text-xs leading-5 text-[#667085] dark:text-gray-400">{visual.description}</p>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-[#eff8ff] px-2 py-1 text-[10px] font-semibold text-[#175cd3]">{visual.type}</span>
+                        </div>
+                        <div className="mt-4 flex min-h-24 items-center justify-center rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] text-center dark:border-gray-700 dark:bg-gray-800/40">
+                            <div>
+                                <ChartNoAxesCombined className="mx-auto size-5 text-[#84adff]" />
+                                <p className="mt-1 text-[11px] text-[#98a2b3]">Power BI visual container</p>
+                            </div>
+                        </div>
+                    </article>
+                ))}
+            </div>
+        </section>
+    );
+}
+
 interface FinanceSnapshot {
     metrics: {
         contractValue: number;
@@ -160,15 +227,15 @@ interface FinanceSnapshot {
         commodity_name: string;
         cycle_name: string;
         zone_name: string | null;
-        allocated_qty: number | string;
-        disbursed_qty: number | string;
+        allocated_quantity: number | string;
+        disbursed_quantity: number | string;
     }[];
     tradeContracts: {
         id: number;
         contract_ref: string;
         contract_type: string;
         status: string;
-        volume_mt: number | string | null;
+        volume_quantity: number | string | null;
         counterparty: string | null;
         commodity_name: string;
         contract_value: number;
@@ -322,6 +389,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 </article>
                             ))}
                         </section>
+                        <PowerBiVisualPlan role="finance" />
                         <div className="mt-5 grid gap-5 xl:grid-cols-2">
                             <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white">
                                 <div className="flex items-center justify-between gap-3 p-5">
@@ -347,9 +415,9 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                                 <tr key={quota.id} className="border-t border-[#eaecf0] text-[#475467]">
                                                     <td className="px-4 py-3 font-medium text-[#101828]">{quota.farmer_name}</td>
                                                     <td className="px-4 py-3">{quota.commodity_name}</td>
-                                                    <td className="px-4 py-3">{number(Number(quota.allocated_qty))} MT</td>
+                                                    <td className="px-4 py-3">{number(Number(quota.allocated_quantity))} MT</td>
                                                     <td className="px-4 py-3">
-                                                        {number(Number(quota.allocated_qty) - Number(quota.disbursed_qty))} MT
+                                                        {number(Number(quota.allocated_quantity) - Number(quota.disbursed_quantity))} MT
                                                     </td>
                                                 </tr>
                                             ))}
@@ -386,7 +454,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                                     <td className="px-4 py-3">{contract.counterparty || 'Not specified'}</td>
                                                     <td className="px-4 py-3 capitalize">{contract.status}</td>
                                                     <td className="px-4 py-3">
-                                                        {contract.volume_mt === null ? '—' : `${number(Number(contract.volume_mt))} MT`}
+                                                        {contract.volume_quantity === null ? '—' : `${number(Number(contract.volume_quantity))} MT`}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -445,11 +513,19 @@ function EmptyPanel({ title, icon: Icon }: { title: string; icon: typeof Databas
     );
 }
 
-export default function RoleDashboard({ role, dashboardData }: { role: Role; dashboardData?: DashboardData }) {
+export default function RoleDashboard({ role, dashboardData, financeData }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot }) {
+    if (role === 'finance' && financeData) {
+        return <FinanceDashboard financeData={financeData} />;
+    }
+
     const { flash } = usePage<SharedData & { flash?: { success?: string } }>().props;
     const content = dashboardContent[role];
 
     const [showActionModal, setShowActionModal] = useState(false);
+    const [fieldOperationsPage, setFieldOperationsPage] = useState(1);
+    const fieldOperationsPageSize = 10;
+    const fieldOperations = dashboardData.fieldOperations ?? [];
+    const fieldOperationsPageCount = Math.max(1, Math.ceil(fieldOperations.length / fieldOperationsPageSize));
     const {
         data: actionData,
         setData: setActionData,
@@ -526,7 +602,20 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
 
                         {/* Top KPI Cards */}
                         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            {role === 'hr' && dashboardData ? (
+                            {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.customMetrics ? (
+                                dashboardData.customMetrics.map((metric, index) => (
+                                    <div key={metric.label} className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
+                                        <div className="flex items-start justify-between">
+                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">{metric.label}</p>
+                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:text-blue-400">
+                                                {[Warehouse, Truck, Activity, Database][index] && (() => { const Icon = [Warehouse, Truck, Activity, Database][index]; return <Icon className="size-4" />; })()}
+                                            </span>
+                                        </div>
+                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">{metric.value.toLocaleString()}{metric.suffix}</p>
+                                        <p className="mt-2 text-xs text-[#067647] dark:text-emerald-400">Live from ERP database</p>
+                                    </div>
+                                ))
+                            ) : role === 'hr' && dashboardData ? (
                                 <>
                                     <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
                                         <div className="flex items-start justify-between">
@@ -620,9 +709,63 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
                         <div className="mt-6">
                             <PowerBiReport title={`${content.title} analytics`} />
                         </div>
+                        <PowerBiVisualPlan role={role} />
+
+                        {role === 'inventory' && dashboardData?.monthlyDemand && (
+                            <section className="mt-6 rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div>
+                                        <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Top 10 fertilizer demand this month</h2>
+                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Monthly demand summary for replenishment planning. Sales records are not shown.</p>
+                                    </div>
+                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">Read-only demand signal</span>
+                                </div>
+                                <div className="mt-4 grid gap-2 md:grid-cols-2">
+                                    {dashboardData.monthlyDemand.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2">No fertilizer demand recorded this month.</p> : dashboardData.monthlyDemand.map((item, index) => <div key={item.name} className="flex items-center gap-3 rounded-md bg-[#f9fafb] p-3 dark:bg-gray-800/60"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#eff4ff] text-xs font-semibold text-[#175cd3]">{index + 1}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[#344054] dark:text-gray-200">{item.name}</p><p className="mt-1 text-[11px] text-[#667085] dark:text-gray-400">{item.demandQuantity.toLocaleString()} units demanded · {item.onHandQuantity.toLocaleString()} on hand</p></div><span className={`shrink-0 text-[10px] font-semibold ${item.status === 'Reorder recommended' ? 'text-[#b54708]' : 'text-[#067647]'}`}>{item.status}</span></div>)}
+                                </div>
+                            </section>
+                        )}
+
+                        {role === 'subsidy' && dashboardData?.newRegisteredFarmers && (
+                            <section className="mt-6 rounded-lg border border-[#b2ddff] bg-white p-5 shadow-sm dark:border-blue-900 dark:bg-gray-900">
+                                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                                    <div>
+                                        <h2 className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white"><UserCheck className="size-4 text-[#175cd3]" /> New farmer registrations</h2>
+                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Farmers waiting for profile and identity validation.</p>
+                                    </div>
+                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{dashboardData.newRegisteredFarmers.length} pending</span>
+                                </div>
+                                <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                                    {dashboardData.newRegisteredFarmers.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2 xl:col-span-3">No new farmer registrations require review.</p> : dashboardData.newRegisteredFarmers.map((farmer) => <div key={farmer.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 dark:border-gray-800 dark:bg-gray-800/60"><p className="text-sm font-semibold text-[#101828] dark:text-white">{farmer.full_name}</p><p className="mt-1 text-xs text-[#667085] dark:text-gray-400">{farmer.phone || 'No phone provided'} · {farmer.zone_name || 'No zone assigned'}</p><p className="mt-2 text-[11px] text-[#98a2b3] dark:text-gray-500">Registered {new Date(farmer.created_at).toLocaleDateString()}</p></div>)}
+                                </div>
+                            </section>
+                        )}
 
                         {/* Panels section */}
-                        {role === 'hr' && dashboardData ? (
+                        {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.alerts ? (
+                            <div className="mt-6 grid gap-6 xl:grid-cols-2">
+                                <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <AlertTriangle className="size-4 text-[#b54708]" /> Critical alerts
+                                    </div>
+                                    <div className="mt-4 space-y-3">
+                                        {dashboardData.alerts.length === 0 ? <p className="py-6 text-center text-xs text-[#667085]">No critical alerts. Operations are within current thresholds.</p> : dashboardData.alerts.map((alert, index) => (
+                                            <div key={`${alert.title}-${index}`} className={`rounded-md border p-3 text-xs ${alert.tone === 'critical' ? 'border-[#fecdca] bg-[#fff5f4]' : 'border-[#fedf89] bg-[#fffaeb]'}`}>
+                                                <p className="font-semibold text-[#344054]">{alert.title}</p>
+                                                <p className="mt-1 text-[#667085]">{alert.detail}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </section>
+                                <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <Truck className="size-4 text-[#175cd3]" /> Distribution readiness
+                                    </div>
+                                    <p className="mt-4 text-sm leading-6 text-[#667085]">Use the fulfillment KPI and alert queue to prioritize farmer allocations, dispatches, and depot replenishment before they become service failures.</p>
+                                    <Link href={route(role === 'inventory' ? 'inventory-warehouses' : role === 'field_operations' || role === 'subsidy' ? 'field-activities.index' : 'farmer-management-dashboard')} className="mt-4 inline-flex text-xs font-semibold text-[#175cd3] hover:underline">Open operational workspace →</Link>
+                                </section>
+                            </div>
+                        ) : role === 'hr' && dashboardData ? (
                             <div className="mt-6 grid gap-6 xl:grid-cols-2">
                                 {/* Pending Leave Requests Panel */}
                                 <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
@@ -767,7 +910,7 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
                                         Field operations & zone allocation
                                     </div>
                                     <div className="mt-4 space-y-3">
-                                        {dashboardData.fieldOperations.map((zone) => (
+                                        {fieldOperations.slice((fieldOperationsPage - 1) * fieldOperationsPageSize, fieldOperationsPage * fieldOperationsPageSize).map((zone) => (
                                             <div
                                                 key={zone.id}
                                                 className="flex items-center justify-between rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 text-xs dark:border-gray-800 dark:bg-gray-800/60"
@@ -782,6 +925,15 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
                                             </div>
                                         ))}
                                     </div>
+                                    {fieldOperations.length > fieldOperationsPageSize && (
+                                        <div className="mt-4 flex items-center justify-between border-t border-[#eaecf0] pt-3 text-xs dark:border-gray-800">
+                                            <span className="text-[#667085] dark:text-gray-400">Page {fieldOperationsPage} of {fieldOperationsPageCount}</span>
+                                            <div className="flex gap-2">
+                                                <button type="button" onClick={() => setFieldOperationsPage((page) => Math.max(1, page - 1))} disabled={fieldOperationsPage === 1} className="rounded-md border border-[#d0d5dd] px-2.5 py-1.5 font-medium disabled:opacity-40 dark:border-gray-700">Previous</button>
+                                                <button type="button" onClick={() => setFieldOperationsPage((page) => Math.min(fieldOperationsPageCount, page + 1))} disabled={fieldOperationsPage === fieldOperationsPageCount} className="rounded-md border border-[#d0d5dd] px-2.5 py-1.5 font-medium disabled:opacity-40 dark:border-gray-700">Next</button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </section>
                             </div>
                         ) : (

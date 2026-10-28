@@ -24,9 +24,9 @@ class Sale extends Model
         'zone_id',
         'distributor',
         'quantity',
-        'unit_price',
-        'total',
-        'amount_paid',
+        'price_per_unit',
+        'total_amount',
+        'paid_amount',
         'payment_status',
         'created_by',
     ];
@@ -39,9 +39,9 @@ class Sale extends Model
         return [
             'sale_date' => 'date',
             'quantity' => 'decimal:2',
-            'unit_price' => 'decimal:2',
-            'total' => 'decimal:2',
-            'amount_paid' => 'decimal:2',
+            'price_per_unit' => 'decimal:2',
+            'total_amount' => 'decimal:2',
+            'paid_amount' => 'decimal:2',
         ];
     }
 

@@ -14,7 +14,7 @@ function createSalesContext(): array
     ]);
     $zoneId = DB::table('erp_zones')->insertGetId([
         'region_id' => $regionId,
-        'zone_no' => 1,
+        'zone_number' => 1,
         'name' => 'Test Sales Area',
         'zone_group' => 'Test Group',
     ]);
@@ -46,7 +46,7 @@ function createSalesContext(): array
         'updated_at' => now(),
     ]);
     $batchId = DB::table('erp_stock_batches')->insertGetId([
-        'lot_no' => 'LOT-TEST-'.fake()->unique()->numerify('###'),
+        'lot_number' => 'LOT-TEST-'.fake()->unique()->numerify('###'),
         'commodity_id' => $commodityId,
         'supplier_name' => 'Test Supplier',
         'received_at' => now(),
@@ -57,9 +57,9 @@ function createSalesContext(): array
         'depot_id' => $depotId,
         'batch_id' => $batchId,
         'commodity_id' => $commodityId,
-        'on_hand_qty' => 100,
-        'capacity_qty' => 1000,
-        'reorder_point' => 20,
+        'on_hand_quantity' => 100,
+        'capacity_quantity' => 1000,
+        'reorder_threshold' => 20,
         'status' => 'optimal',
         'created_at' => now(),
         'updated_at' => now(),
@@ -78,8 +78,8 @@ function salePayload(array $context, array $overrides = []): array
         'zone_id' => $context['zoneId'],
         'distributor' => 'Test Distributor',
         'quantity' => 25,
-        'unit_price' => 1200,
-        'amount_paid' => 30000,
+        'price_per_unit' => 1200,
+        'paid_amount' => 30000,
         'payment_status' => 'paid',
     ], ...$overrides];
 }
@@ -97,11 +97,11 @@ test('sales staff can record a sale and inventory is reduced', function () {
         'farmer_id' => $context['farmerId'],
         'commodity_id' => $context['commodityId'],
         'quantity' => 25,
-        'total' => 30000,
-        'amount_paid' => 30000,
+        'total_amount' => 30000,
+        'paid_amount' => 30000,
         'created_by' => $salesStaff->id,
     ]);
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_qty' => 75]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_quantity' => 75]);
     $this->assertDatabaseCount('erp_sale_stock_allocations', 1);
     $this->assertDatabaseHas('erp_audit_events', ['module' => 'sales', 'action' => 'sale.created']);
 });
@@ -112,19 +112,19 @@ test('sales cannot exceed available inventory', function () {
 
     $this->actingAs($salesStaff)
         ->from(route('sales-dashboard'))
-        ->post(route('sales.store'), salePayload($context, ['quantity' => 101, 'amount_paid' => 121200]))
+        ->post(route('sales.store'), salePayload($context, ['quantity' => 101, 'paid_amount' => 121200]))
         ->assertRedirect(route('sales-dashboard'))
         ->assertSessionHasErrors(['quantity' => 'Only 100.00 units are available in the selected depot. Reduce the quantity or choose another depot.']);
 
     $this->assertDatabaseCount('erp_sales', 0);
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_qty' => 100]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_quantity' => 100]);
 });
 
 test('sales staff cannot update a sale recorded by another staff member', function () {
     $context = createSalesContext();
     $owner = User::factory()->create(['role' => 'sales_staff']);
     $otherStaff = User::factory()->create(['role' => 'sales_staff']);
-    $sale = Sale::create([...salePayload($context), 'total' => 30000, 'created_by' => $owner->id]);
+    $sale = Sale::create([...salePayload($context), 'total_amount' => 30000, 'created_by' => $owner->id]);
 
     $this->actingAs($otherStaff)
         ->put(route('sales.update', $sale), salePayload($context))
@@ -140,11 +140,11 @@ test('editing a sale reconciles the previous stock allocation before applying th
 
     $this->actingAs($salesStaff)
         ->from(route('sales-dashboard'))
-        ->put(route('sales.update', $sale), salePayload($context, ['quantity' => 40, 'amount_paid' => 48000]))
+        ->put(route('sales.update', $sale), salePayload($context, ['quantity' => 40, 'paid_amount' => 48000]))
         ->assertRedirect(route('sales-dashboard'));
 
-    $this->assertDatabaseHas('erp_sales', ['id' => $sale->id, 'quantity' => 40, 'total' => 48000]);
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_qty' => 60]);
+    $this->assertDatabaseHas('erp_sales', ['id' => $sale->id, 'quantity' => 40, 'total_amount' => 48000]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_quantity' => 60]);
     $this->assertDatabaseHas('erp_sale_stock_allocations', ['sale_id' => $sale->id, 'quantity' => 40]);
 });
 
@@ -169,7 +169,7 @@ test('deleting a sale restores the allocated stock', function () {
         ->assertRedirect(route('sales-dashboard'));
 
     $this->assertSoftDeleted('erp_sales', ['id' => $sale->id]);
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_qty' => 100]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_quantity' => 100]);
 });
 
 test('restoring a deleted sale re-applies its original inventory allocation', function () {
@@ -186,5 +186,5 @@ test('restoring a deleted sale re-applies its original inventory allocation', fu
         ->assertRedirect(route('sales-dashboard'));
 
     $this->assertDatabaseHas('erp_sales', ['id' => $sale->id, 'deleted_at' => null]);
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_qty' => 75]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $context['stockLevelId'], 'on_hand_quantity' => 75]);
 });

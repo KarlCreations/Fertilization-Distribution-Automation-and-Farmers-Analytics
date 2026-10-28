@@ -25,7 +25,7 @@ class EmployeeSampleDataSeeder extends Seeder
 
         foreach (DB::table('users')->whereIn('role', array_keys($assignments))->get() as $user) {
             $assignment = $assignments[$user->role];
-            $zoneId = DB::table('erp_zones')->where('zone_no', $assignment['zone'])->value('id');
+            $zoneId = DB::table('erp_zones')->where('zone_number', $assignment['zone'])->value('id');
             $depotId = DB::table('erp_depots')->where('code', sprintf('DEP-%02d', $assignment['depot']))->value('id');
 
             DB::table('erp_employees')->updateOrInsert(

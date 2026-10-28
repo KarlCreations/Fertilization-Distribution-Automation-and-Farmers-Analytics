@@ -14,7 +14,7 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     protected $fillable = [
-        'name', 'email', 'role', 'password', 'preferences', 'profile_photo_path',
+        'name', 'email', 'role', 'farmer_id', 'password', 'preferences', 'profile_photo_path',
     ];
 
     protected $hidden = ['password', 'remember_token'];
@@ -43,11 +43,11 @@ class User extends Authenticatable
 
     public function canAccessSales(): bool
     {
-        return $this->hasSalesAdministrationAccess() || in_array($this->role, ['sales', 'sales_staff'], true);
+        return $this->hasSalesAdministrationAccess() || in_array($this->role, ['executive', 'sales', 'sales_staff'], true);
     }
 
     public function hasSalesAdministrationAccess(): bool
     {
-        return in_array($this->role, ['executive', 'admin', 'operations_director'], true);
+        return in_array($this->role, ['manager', 'admin', 'operations_director'], true);
     }
 }

@@ -12,6 +12,7 @@ class TradeContractController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validatedData($request);
+        $data['contract_ref'] = $this->nextContractReference((int) $data['commodity_id']);
 
         DB::transaction(function () use ($data, $request): void {
             $now = now();
@@ -39,11 +40,13 @@ class TradeContractController extends Controller
 
     public function update(Request $request, int $tradeContract): RedirectResponse
     {
+        $existingContract = DB::table('erp_trade_contracts')->where('id', $tradeContract)->first();
+        abort_if($existingContract === null, 404);
+
         $data = $this->validatedData($request, $tradeContract);
+        $data['contract_ref'] = $existingContract->contract_ref;
 
         DB::transaction(function () use ($data, $request, $tradeContract): void {
-            abort_if(DB::table('erp_trade_contracts')->where('id', $tradeContract)->doesntExist(), 404);
-
             $now = now();
             DB::table('erp_trade_contracts')->where('id', $tradeContract)->update([...$data, 'updated_at' => $now]);
             DB::table('erp_audit_events')->insert([
@@ -95,13 +98,25 @@ class TradeContractController extends Controller
         }
 
         return $request->validate([
-            'contract_ref' => ['required', 'string', 'max:100', $referenceRule],
+            'contract_ref' => [$tradeContract === null ? 'nullable' : 'required', 'string', 'max:100', $referenceRule],
             'commodity_id' => ['required', 'integer', 'exists:erp_commodities,id'],
             'contract_type' => ['required', Rule::in(['domestic', 'export'])],
             'status' => ['required', Rule::in(['draft', 'active', 'completed', 'cancelled'])],
-            'volume_mt' => ['nullable', 'numeric', 'min:0'],
-            'price_per_mt' => ['nullable', 'numeric', 'min:0'],
+            'volume_quantity' => ['nullable', 'numeric', 'min:0'],
+            'price_per_unit' => ['nullable', 'numeric', 'min:0'],
             'counterparty' => ['nullable', 'string', 'max:255'],
         ]);
+    }
+
+    private function nextContractReference(int $commodityId): string
+    {
+        $category = DB::table('erp_commodities')->where('id', $commodityId)->value('category');
+        $prefix = $category === 'fertilizer' ? 'FERT-CON' : ($category === 'sugar_product' ? 'SUGAR-CON' : 'CON');
+        $nextNumber = DB::table('erp_trade_contracts')
+            ->pluck('contract_ref')
+            ->map(fn (string $reference): int => preg_match('/^'.preg_quote($prefix, '/').'-(\d+)$/', $reference, $matches) ? (int) $matches[1] : 0)
+            ->max() + 1;
+
+        return sprintf('%s-%03d', $prefix, $nextNumber);
     }
 }

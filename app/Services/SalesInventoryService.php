@@ -67,9 +67,9 @@ class SalesInventoryService
                 $stockLevel = DB::table('erp_stock_levels')
                     ->where('id', $allocation->stock_level_id)
                     ->lockForUpdate()
-                    ->first(['id', 'on_hand_qty']);
+                    ->first(['id', 'on_hand_quantity']);
 
-                if ($stockLevel === null || (float) $stockLevel->on_hand_qty < (float) $allocation->quantity) {
+                if ($stockLevel === null || (float) $stockLevel->on_hand_quantity < (float) $allocation->quantity) {
                     throw ValidationException::withMessages([
                         'restore' => 'This sale cannot be restored because its original stock has already been used by another sale.',
                     ]);
@@ -79,7 +79,8 @@ class SalesInventoryService
             foreach ($allocations as $allocation) {
                 DB::table('erp_stock_levels')
                     ->where('id', $allocation->stock_level_id)
-                    ->decrement('on_hand_qty', (float) $allocation->quantity, ['updated_at' => now()]);
+                    ->decrement('on_hand_quantity', (float) $allocation->quantity, ['updated_at' => now()]);
+                $this->refreshStockStatus((int) $allocation->stock_level_id);
             }
 
             $lockedSale->restore();
@@ -94,21 +95,21 @@ class SalesInventoryService
     private function saleAttributes(array $attributes): array
     {
         $quantity = round((float) $attributes['quantity'], 2);
-        $unitPrice = round((float) $attributes['unit_price'], 2);
+        $unitPrice = round((float) $attributes['price_per_unit'], 2);
         $total = round($quantity * $unitPrice, 2);
         $paymentStatus = (string) $attributes['payment_status'];
         $amountPaid = match ($paymentStatus) {
             'paid' => $total,
             'unpaid' => 0.0,
-            default => round((float) $attributes['amount_paid'], 2),
+            default => round((float) $attributes['paid_amount'], 2),
         };
 
         return [
             ...Arr::only($attributes, ['sale_date', 'farmer_id', 'commodity_id', 'depot_id', 'zone_id', 'distributor', 'payment_status']),
             'quantity' => $quantity,
-            'unit_price' => $unitPrice,
-            'total' => $total,
-            'amount_paid' => $amountPaid,
+            'price_per_unit' => $unitPrice,
+            'total_amount' => $total,
+            'paid_amount' => $amountPaid,
         ];
     }
 
@@ -119,9 +120,9 @@ class SalesInventoryService
             ->where('depot_id', $sale->depot_id)
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id', 'on_hand_qty']);
+            ->get(['id', 'on_hand_quantity']);
 
-        $availableQuantity = $stockLevels->sum(fn (object $stockLevel): float => (float) $stockLevel->on_hand_qty);
+        $availableQuantity = $stockLevels->sum(fn (object $stockLevel): float => (float) $stockLevel->on_hand_quantity);
         $remainingQuantity = (float) $sale->quantity;
 
         if ($availableQuantity + 0.00001 < $remainingQuantity) {
@@ -138,7 +139,7 @@ class SalesInventoryService
                 break;
             }
 
-            $allocatedQuantity = min($remainingQuantity, (float) $stockLevel->on_hand_qty);
+            $allocatedQuantity = min($remainingQuantity, (float) $stockLevel->on_hand_quantity);
 
             if ($allocatedQuantity <= 0) {
                 continue;
@@ -146,14 +147,15 @@ class SalesInventoryService
 
             $updated = DB::table('erp_stock_levels')
                 ->where('id', $stockLevel->id)
-                ->where('on_hand_qty', '>=', $allocatedQuantity)
-                ->decrement('on_hand_qty', $allocatedQuantity, ['updated_at' => now()]);
+                ->where('on_hand_quantity', '>=', $allocatedQuantity)
+                ->decrement('on_hand_quantity', $allocatedQuantity, ['updated_at' => now()]);
 
             if ($updated !== 1) {
                 throw ValidationException::withMessages([
                     'quantity' => 'Stock changed while this sale was being saved. Review the available stock and try again.',
                 ]);
             }
+            $this->refreshStockStatus((int) $stockLevel->id);
 
             SaleStockAllocation::create([
                 'sale_id' => $sale->id,
@@ -183,7 +185,8 @@ class SalesInventoryService
 
             DB::table('erp_stock_levels')
                 ->where('id', $allocation->stock_level_id)
-                ->increment('on_hand_qty', (float) $allocation->quantity, ['updated_at' => now()]);
+                ->increment('on_hand_quantity', (float) $allocation->quantity, ['updated_at' => now()]);
+            $this->refreshStockStatus((int) $allocation->stock_level_id);
         }
 
         if ($forgetAllocations) {
@@ -201,11 +204,25 @@ class SalesInventoryService
             'target_id' => (string) $sale->id,
             'payload' => json_encode([
                 'sale_date' => $sale->sale_date?->toDateString(),
-                'total' => $sale->total,
+                'total_amount' => $sale->total_amount,
                 'payment_status' => $sale->payment_status,
             ], JSON_THROW_ON_ERROR),
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+    }
+
+    private function refreshStockStatus(int $stockLevelId): void
+    {
+        $stock = DB::table('erp_stock_levels')->where('id', $stockLevelId)->first(['on_hand_quantity', 'reorder_threshold', 'out_of_stock_threshold']);
+        if ($stock === null) {
+            return;
+        }
+
+        $quantity = (float) $stock->on_hand_quantity;
+        $threshold = (float) ($stock->out_of_stock_threshold ?? 0);
+        $status = $quantity <= $threshold ? 'out_of_stock' : ($stock->reorder_threshold !== null && $quantity <= (float) $stock->reorder_threshold ? 'reorder_due' : 'optimal');
+
+        DB::table('erp_stock_levels')->where('id', $stockLevelId)->update(['status' => $status, 'updated_at' => now()]);
     }
 }

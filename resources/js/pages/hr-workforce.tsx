@@ -22,6 +22,7 @@ import WorkspaceHelpButton from '@/components/workspace-help-button';
 import WorkspaceNotifications from '@/components/workspace-notifications';
 import WorkspaceSidebar, { WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
+import ListPagination from '@/components/list-pagination';
 import { type SharedData } from '@/types';
 
 type WorkforceMetrics = Record<string, number>;
@@ -159,7 +160,7 @@ type Employee = {
 type Zone = {
     id: number;
     name: string;
-    zone_no: number;
+    zone_number: number;
     zone_group: string;
     staff_count: number;
 };
@@ -206,6 +207,7 @@ export default function HrWorkforce({
     timelineEvents: TimelineEvent[];
 }) {
     const { auth } = usePage<SharedData>().props;
+    const isExecutiveReadOnly = auth.user.role === 'executive';
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
 
     // Search and Filter State
@@ -214,6 +216,8 @@ export default function HrWorkforce({
     const [assignmentFilter, setAssignmentFilter] = useState('ALL');
     const [zoneFilter, setZoneFilter] = useState('ALL');
     const [depotFilter, setDepotFilter] = useState('ALL');
+    const [employeesPage, setEmployeesPage] = useState(1);
+    const [zonesPage, setZonesPage] = useState(1);
 
     // Modals state
     const [showAddModal, setShowAddModal] = useState(false);
@@ -411,22 +415,26 @@ export default function HrWorkforce({
                                 </p>
                             </div>
                             <div className="flex flex-wrap gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowShiftModal(true)}
-                                    className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] bg-white px-3 text-sm font-medium text-[#344054] hover:bg-[#f9fafb]"
-                                >
-                                    <CalendarClock className="size-4" />
-                                    Shift scheduler
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowAddModal(true)}
-                                    className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
-                                >
-                                    <Plus className="size-4" />
-                                    Add employee
-                                </button>
+                                {!isExecutiveReadOnly && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowShiftModal(true)}
+                                            className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] bg-white px-3 text-sm font-medium text-[#344054] hover:bg-[#f9fafb]"
+                                        >
+                                            <CalendarClock className="size-4" />
+                                            Shift scheduler
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAddModal(true)}
+                                            className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
+                                        >
+                                            <Plus className="size-4" />
+                                            Add employee
+                                        </button>
+                                    </>
+                                )}
                             </div>
                         </div>
 
@@ -529,7 +537,7 @@ export default function HrWorkforce({
                                         </div>
                                     </div>
 
-                                    <div className="overflow-x-auto">
+                                    <div className="max-h-[620px] overflow-auto">
                                         <table className="w-full min-w-[760px] text-left">
                                             <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
                                                 <tr>
@@ -560,7 +568,7 @@ export default function HrWorkforce({
                                                         </td>
                                                     </tr>
                                                 ) : (
-                                                    filteredEmployees.map((employee) => (
+                                                    filteredEmployees.slice((employeesPage - 1) * 20, employeesPage * 20).map((employee) => (
                                                         <tr key={employee.id} className="text-xs text-[#475467] hover:bg-[#f9fafb]">
                                                             <td className="px-5 py-4">
                                                                 <div className="flex items-center gap-3">
@@ -610,30 +618,34 @@ export default function HrWorkforce({
                                                                     >
                                                                         <Eye className="size-3.5" /> View
                                                                     </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => openEditModal(employee)}
-                                                                        className="flex items-center gap-1 text-xs font-semibold text-[#175cd3] hover:underline"
-                                                                    >
-                                                                        <Edit3 className="size-3.5" /> Edit
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setConfirmToggleEmployee(employee)}
-                                                                        className={`flex items-center gap-1 text-xs font-semibold hover:underline ${
-                                                                            employee.is_active ? 'text-[#b42318]' : 'text-[#067647]'
-                                                                        }`}
-                                                                    >
-                                                                        {employee.is_active ? (
-                                                                            <>
-                                                                                <UserMinus className="size-3.5" /> Deactivate
-                                                                            </>
-                                                                        ) : (
-                                                                            <>
-                                                                                <UserCheck className="size-3.5" /> Reactivate
-                                                                            </>
-                                                                        )}
-                                                                    </button>
+                                                                    {!isExecutiveReadOnly && (
+                                                                        <>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => openEditModal(employee)}
+                                                                                className="flex items-center gap-1 text-xs font-semibold text-[#175cd3] hover:underline"
+                                                                            >
+                                                                                <Edit3 className="size-3.5" /> Edit
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setConfirmToggleEmployee(employee)}
+                                                                                className={`flex items-center gap-1 text-xs font-semibold hover:underline ${
+                                                                                    employee.is_active ? 'text-[#b42318]' : 'text-[#067647]'
+                                                                                }`}
+                                                                            >
+                                                                                {employee.is_active ? (
+                                                                                    <>
+                                                                                        <UserMinus className="size-3.5" /> Deactivate
+                                                                                    </>
+                                                                                ) : (
+                                                                                    <>
+                                                                                        <UserCheck className="size-3.5" /> Reactivate
+                                                                                    </>
+                                                                                )}
+                                                                            </button>
+                                                                        </>
+                                                                    )}
                                                                 </div>
                                                             </td>
                                                         </tr>
@@ -641,6 +653,7 @@ export default function HrWorkforce({
                                                 )}
                                             </tbody>
                                         </table>
+                                        <ListPagination total={filteredEmployees.length} page={employeesPage} onPageChange={setEmployeesPage} />
                                     </div>
                                 </Panel>
                             </div>
@@ -670,7 +683,7 @@ export default function HrWorkforce({
                                                     className="h-36"
                                                 />
                                             ) : (
-                                                zones.map((zone) => (
+                                                zones.slice((zonesPage - 1) * 20, zonesPage * 20).map((zone) => (
                                                     <div
                                                         key={zone.id}
                                                         className="flex items-center justify-between rounded border border-[#eaecf0] bg-[#f9fafb] p-2 text-xs"
@@ -682,6 +695,7 @@ export default function HrWorkforce({
                                                     </div>
                                                 ))
                                             )}
+                                            {zones.length > 20 && <ListPagination total={zones.length} page={zonesPage} pageSize={20} onPageChange={setZonesPage} />}
                                         </div>
                                     </div>
                                 </Panel>
@@ -792,16 +806,6 @@ export default function HrWorkforce({
                                 {addErrors.email && <p className="mt-1 text-xs text-red-600">{addErrors.email}</p>}
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-[#344054]">Employee Code</label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={addData.employee_code}
-                                    onChange={(e) => setAddData('employee_code', e.target.value)}
-                                    className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
-                                />
-                            </div>
-                            <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Department</label>
                                 <select
                                     value={addData.department}
@@ -812,6 +816,7 @@ export default function HrWorkforce({
                                     <option value="Field Operations">Field Operations</option>
                                     <option value="Inventory & Logistics">Inventory & Logistics</option>
                                     <option value="Sales & Trade">Sales & Trade</option>
+                                    <option value="Finance & Accounting">Finance & Accounting</option>
                                     <option value="Farmer Subsidies">Farmer Subsidies</option>
                                 </select>
                             </div>

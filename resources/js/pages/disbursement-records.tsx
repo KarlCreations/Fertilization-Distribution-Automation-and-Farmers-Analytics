@@ -12,25 +12,30 @@ import { useMemo, useState } from 'react';
 
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
+import ListPagination from '@/components/list-pagination';
 import { type SharedData } from '@/types';
 
 type DisbursementAllocation = {
     id: number;
     farmer_id: number;
-    cycle_id: number;
+    subsidy_cycle_id: number;
     commodity_id: number;
     farmer_name: string;
     national_id: string;
     commodity_name: string;
     commodity_unit: string;
     cycle_name: string;
-    allocated_qty: number;
-    disbursed_qty: number;
+    allocated_quantity: number;
+    disbursed_quantity: number;
 };
 
 type HistoryRecord = {
     id: number;
     quantity: number;
+    delivery_status: string;
+    delivery_reference: string | null;
+    delivered_at: string | null;
+    delivery_notes: string | null;
     created_at: string;
     recorded_by: string | null;
 };
@@ -47,6 +52,7 @@ export default function DisbursementRecords() {
         usePage<DisbursementRecordsProps>().props;
 
     const [search, setSearch] = useState('');
+    const [allocationsPage, setAllocationsPage] = useState(1);
 
     const [selectedAllocation, setSelectedAllocation] =
         useState<DisbursementAllocation | null>(null);
@@ -62,6 +68,9 @@ export default function DisbursementRecords() {
 
     const { data, setData, post, processing, errors, reset } = useForm({
         quantity: '',
+        delivery_status: 'pending',
+        delivery_reference: '',
+        delivery_notes: '',
     });
 
     const filteredAllocations = useMemo(() => {
@@ -87,13 +96,13 @@ export default function DisbursementRecords() {
 
     const totalAllocated = allocations.reduce(
         (total, allocation) =>
-            total + Number(allocation.allocated_qty),
+            total + Number(allocation.allocated_quantity),
         0,
     );
 
     const totalDisbursed = allocations.reduce(
         (total, allocation) =>
-            total + Number(allocation.disbursed_qty ?? 0),
+            total + Number(allocation.disbursed_quantity ?? 0),
         0,
     );
 
@@ -103,7 +112,7 @@ export default function DisbursementRecords() {
         allocation: DisbursementAllocation,
     ) => {
         setSelectedAllocation(allocation);
-        setData('quantity', '');
+        setData({ quantity: '', delivery_status: 'pending', delivery_reference: '', delivery_notes: '' });
     };
 
     const closeRecordModal = () => {
@@ -378,7 +387,7 @@ export default function DisbursementRecords() {
                                     </div>
                                 </div>
 
-                                <div className="overflow-x-auto">
+                                <div className="max-h-[620px] overflow-auto">
                                     <table className="w-full min-w-[1150px]">
                                         <thead className="border-b border-[#eaecf0] bg-[#f9fafb]">
                                             <tr>
@@ -413,16 +422,16 @@ export default function DisbursementRecords() {
                                         </thead>
 
                                         <tbody className="divide-y divide-[#eaecf0]">
-                                            {filteredAllocations.map(
+                                            {filteredAllocations.slice((allocationsPage - 1) * 20, allocationsPage * 20).map(
                                                 (allocation) => {
                                                     const allocated =
                                                         Number(
-                                                            allocation.allocated_qty,
+                                                            allocation.allocated_quantity,
                                                         );
 
                                                     const disbursed =
                                                         Number(
-                                                            allocation.disbursed_qty ??
+                                                            allocation.disbursed_quantity ??
                                                                 0,
                                                         );
 
@@ -585,6 +594,7 @@ export default function DisbursementRecords() {
                                             )}
                                         </tbody>
                                     </table>
+                                    <ListPagination total={filteredAllocations.length} page={allocationsPage} onPageChange={setAllocationsPage} />
                                 </div>
                             </div>
                         </div>
@@ -652,7 +662,7 @@ export default function DisbursementRecords() {
 
                                 <p className="mt-1 text-sm font-bold text-[#1f1f3a]">
                                     {Number(
-                                        selectedAllocation.allocated_qty,
+                                        selectedAllocation.allocated_quantity,
                                     ).toLocaleString()}{' '}
                                     {selectedAllocation.commodity_unit}
                                 </p>
@@ -665,7 +675,7 @@ export default function DisbursementRecords() {
 
                                 <p className="mt-1 text-sm font-bold text-[#c9184a]">
                                     {Number(
-                                        selectedAllocation.disbursed_qty ?? 0,
+                                        selectedAllocation.disbursed_quantity ?? 0,
                                     ).toLocaleString()}{' '}
                                     {selectedAllocation.commodity_unit}
                                 </p>
@@ -679,10 +689,10 @@ export default function DisbursementRecords() {
                                 <p className="mt-1 text-sm font-bold text-[#12b76a]">
                                     {(
                                         Number(
-                                            selectedAllocation.allocated_qty,
+                                            selectedAllocation.allocated_quantity,
                                         ) -
                                         Number(
-                                            selectedAllocation.disbursed_qty ??
+                                            selectedAllocation.disbursed_quantity ??
                                                 0,
                                         )
                                     ).toLocaleString()}{' '}
@@ -712,10 +722,10 @@ export default function DisbursementRecords() {
                                         min="0.01"
                                         max={
                                             Number(
-                                                selectedAllocation.allocated_qty,
+                                                selectedAllocation.allocated_quantity,
                                             ) -
                                             Number(
-                                                selectedAllocation.disbursed_qty ??
+                                                selectedAllocation.disbursed_quantity ??
                                                     0,
                                             )
                                         }
@@ -749,10 +759,10 @@ export default function DisbursementRecords() {
                                     <span className="font-semibold text-[#344054]">
                                         {(
                                             Number(
-                                                selectedAllocation.allocated_qty,
+                                                selectedAllocation.allocated_quantity,
                                             ) -
                                             Number(
-                                                selectedAllocation.disbursed_qty ??
+                                                selectedAllocation.disbursed_quantity ??
                                                     0,
                                             )
                                         ).toLocaleString()}{' '}
@@ -761,6 +771,23 @@ export default function DisbursementRecords() {
                                         }
                                     </span>
                                 </p>
+                            </div>
+
+                            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                                <label className="text-sm font-semibold text-[#344054]">Delivery status
+                                    <select value={data.delivery_status} onChange={(event) => setData('delivery_status', event.target.value)} className="mt-2 w-full rounded-xl border border-[#d0d5dd] bg-white px-4 py-3 text-sm font-normal outline-none focus:border-[#c9184a] focus:ring-4 focus:ring-[#c9184a]/10">
+                                        <option value="pending">Pending dispatch</option>
+                                        <option value="in_transit">In transit</option>
+                                        <option value="delivered">Delivered</option>
+                                        <option value="failed">Delivery issue</option>
+                                    </select>
+                                </label>
+                                <label className="text-sm font-semibold text-[#344054]">Delivery reference
+                                    <input value={data.delivery_reference} onChange={(event) => setData('delivery_reference', event.target.value)} placeholder="Waybill or receipt no." className="mt-2 w-full rounded-xl border border-[#d0d5dd] bg-white px-4 py-3 text-sm font-normal outline-none focus:border-[#c9184a] focus:ring-4 focus:ring-[#c9184a]/10" />
+                                </label>
+                                <label className="text-sm font-semibold text-[#344054] sm:col-span-2">Delivery notes
+                                    <textarea value={data.delivery_notes} onChange={(event) => setData('delivery_notes', event.target.value)} rows={2} placeholder="Add dispatch or delivery notes" className="mt-2 w-full rounded-xl border border-[#d0d5dd] bg-white px-4 py-3 text-sm font-normal outline-none focus:border-[#c9184a] focus:ring-4 focus:ring-[#c9184a]/10" />
+                                </label>
                             </div>
 
                             {/* Modal Actions */}
@@ -853,7 +880,7 @@ export default function DisbursementRecords() {
 
                                     <p className="mt-1 text-lg font-bold text-[#1f1f3a]">
                                         {Number(
-                                            historyAllocation.allocated_qty,
+                                            historyAllocation.allocated_quantity,
                                         ).toFixed(2)}{' '}
                                         {historyAllocation.commodity_unit}
                                     </p>
@@ -866,7 +893,7 @@ export default function DisbursementRecords() {
 
                                     <p className="mt-1 text-lg font-bold text-[#c9184a]">
                                         {Number(
-                                            historyAllocation.disbursed_qty ?? 0,
+                                            historyAllocation.disbursed_quantity ?? 0,
                                         ).toFixed(2)}{' '}
                                         {historyAllocation.commodity_unit}
                                     </p>
@@ -880,10 +907,10 @@ export default function DisbursementRecords() {
                                     <p className="mt-1 text-lg font-bold text-[#12b76a]">
                                         {(
                                             Number(
-                                                historyAllocation.allocated_qty,
+                                                historyAllocation.allocated_quantity,
                                             ) -
                                             Number(
-                                                historyAllocation.disbursed_qty ??
+                                                historyAllocation.disbursed_quantity ??
                                                     0,
                                             )
                                         ).toFixed(2)}{' '}

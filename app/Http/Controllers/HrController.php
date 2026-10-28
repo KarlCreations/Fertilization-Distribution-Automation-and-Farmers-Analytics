@@ -116,7 +116,7 @@ class HrController extends Controller
                 'erp_zones.name as zone_name',
             ]);
 
-        $zones = DB::table('erp_zones')->get(['id', 'name', 'zone_no']);
+        $zones = DB::table('erp_zones')->get(['id', 'name', 'zone_number']);
         $depots = DB::table('erp_depots')->get(['id', 'name', 'code']);
 
         return Inertia::render('role-dashboard', [
@@ -176,6 +176,7 @@ class HrController extends Controller
             ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_employees.zone_id')
             ->leftJoin('erp_depots', 'erp_depots.id', '=', 'erp_employees.depot_id')
             ->orderBy('users.name')
+            ->limit(200)
             ->get([
                 'erp_employees.id',
                 'erp_employees.user_id',
@@ -222,8 +223,8 @@ class HrController extends Controller
 
         $zones = DB::table('erp_zones')
             ->leftJoin('erp_employees', 'erp_employees.zone_id', '=', 'erp_zones.id')
-            ->select('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_no', 'erp_zones.zone_group', DB::raw('count(erp_employees.id) as staff_count'))
-            ->groupBy('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_no', 'erp_zones.zone_group')
+            ->select('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_number', 'erp_zones.zone_group', DB::raw('count(erp_employees.id) as staff_count'))
+            ->groupBy('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_number', 'erp_zones.zone_group')
             ->get();
 
         $depots = DB::table('erp_depots')->get(['id', 'name', 'code']);
@@ -566,6 +567,35 @@ class HrController extends Controller
         return back()->with('success', "Leave request has been {$validated['status']}.");
     }
 
+    public function submitEmployeeRequest(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'request_type' => 'required|in:leave,rest_day,schedule_change,attendance_correction,overtime,field_assignment_concern',
+            'leave_type' => 'required_if:request_type,leave|nullable|in:annual,sick,emergency,parental',
+            'start_date' => 'required|date',
+            'end_date' => 'required|date|after_or_equal:start_date',
+            'reason' => 'required|string|max:1000',
+        ]);
+        if ($validated['request_type'] === 'field_assignment_concern' && $request->user()->role !== 'field_operations_staff') {
+            abort(403, 'Only field operations staff may submit field assignment concerns.');
+        }
+        $employeeId = DB::table('erp_employees')->where('user_id', $request->user()->id)->value('id');
+        abort_if(! $employeeId, 403, 'Your account is not linked to an employee profile.');
+
+        DB::table('erp_leave_requests')->insert([
+            'employee_id' => $employeeId,
+            'leave_type' => $validated['request_type'] === 'leave' ? $validated['leave_type'] : $validated['request_type'],
+            'start_date' => $validated['start_date'],
+            'end_date' => $validated['end_date'],
+            'reason' => $validated['reason'],
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return back()->with('success', 'Your request has been submitted for review.');
+    }
+
     /**
      * Store a newly created employee in database.
      */
@@ -574,8 +604,8 @@ class HrController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
-            'employee_code' => 'required|string|max:100|unique:erp_employees,employee_code',
-            'department' => 'required|string|max:255',
+            'employee_code' => 'nullable|string|max:100',
+            'department' => ['required', Rule::in($this->employeeDepartments())],
             'position' => 'required|string|max:255',
             'zone_id' => 'nullable|exists:erp_zones,id',
             'depot_id' => 'nullable|exists:erp_depots,id',
@@ -584,6 +614,8 @@ class HrController extends Controller
 
         $now = now();
         $email = strtolower(trim($validated['email']));
+        $role = $this->roleForEmployee($validated['department'], $validated['position']);
+        $employeeCode = $this->nextEmployeeCode($validated['department']);
 
         $user = DB::table('users')->where('email', $email)->first();
         if (! $user) {
@@ -591,7 +623,7 @@ class HrController extends Controller
                 'name' => $validated['name'],
                 'email' => $email,
                 'password' => Hash::make('password123'),
-                'role' => 'hr_employee',
+                'role' => $role,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
@@ -605,9 +637,14 @@ class HrController extends Controller
             $userId = $user->id;
         }
 
+        DB::table('users')->where('id', $userId)->update([
+            'role' => $role,
+            'updated_at' => $now,
+        ]);
+
         $empId = DB::table('erp_employees')->insertGetId([
             'user_id' => $userId,
-            'employee_code' => $validated['employee_code'],
+            'employee_code' => $employeeCode,
             'department' => $validated['department'],
             'position' => $validated['position'],
             'zone_id' => $validated['zone_id'] ?? null,
@@ -617,7 +654,7 @@ class HrController extends Controller
             'updated_at' => $now,
         ]);
 
-        $this->logAuditEvent('EMPLOYEE_ADDED', 'Employee', $validated['employee_code'], $validated);
+        $this->logAuditEvent('EMPLOYEE_ADDED', 'Employee', $employeeCode, [...$validated, 'employee_code' => $employeeCode]);
 
         return back()->with('success', "Employee {$validated['name']} added successfully.");
     }
@@ -628,12 +665,16 @@ class HrController extends Controller
     public function updateEmployee(Request $request, int $id): RedirectResponse
     {
         $validated = $request->validate([
-            'department' => 'required|string|max:255',
+            'department' => ['required', Rule::in($this->employeeDepartments())],
             'position' => 'required|string|max:255',
             'zone_id' => 'nullable|exists:erp_zones,id',
             'depot_id' => 'nullable|exists:erp_depots,id',
             'is_active' => 'required|boolean',
         ]);
+
+        $employee = DB::table('erp_employees')->where('id', $id)->first();
+        abort_if($employee === null, 404);
+        $role = $this->roleForEmployee($validated['department'], $validated['position']);
 
         DB::table('erp_employees')->where('id', $id)->update([
             'department' => $validated['department'],
@@ -643,10 +684,61 @@ class HrController extends Controller
             'is_active' => $validated['is_active'],
             'updated_at' => now(),
         ]);
+        DB::table('users')->where('id', $employee->user_id)->update(['role' => $role, 'updated_at' => now()]);
 
         $this->logAuditEvent('EMPLOYEE_UPDATED', 'Employee', (string) $id, $validated);
 
         return back()->with('success', 'Employee record updated successfully.');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function employeeDepartments(): array
+    {
+        return [
+            'HR & Workforce',
+            'Field Operations',
+            'Inventory & Logistics',
+            'Sales & Trade',
+            'Finance & Accounting',
+            'Farmer Subsidies',
+        ];
+    }
+
+    private function roleForEmployee(string $department, string $position): string
+    {
+        $isSupervisor = preg_match('/supervisor|manager|lead|head|director|coordinator/i', $position) === 1;
+
+        return match ($department) {
+            'HR & Workforce' => $isSupervisor ? 'hr' : 'hr_employee',
+            'Field Operations' => $isSupervisor ? 'field_operations' : 'field_operations_staff',
+            'Inventory & Logistics' => $isSupervisor ? 'inventory' : 'inventory_staff',
+            'Sales & Trade' => $isSupervisor ? 'sales' : 'sales_staff',
+            'Finance & Accounting' => $isSupervisor ? 'finance' : 'finance_staff',
+            'Farmer Subsidies' => $isSupervisor ? 'subsidy' : 'subsidy_staff',
+            default => 'hr_employee',
+        };
+    }
+
+    private function nextEmployeeCode(string $department): string
+    {
+        $prefix = match ($department) {
+            'HR & Workforce' => 'EMP-HR',
+            'Field Operations' => 'EMP-FLD',
+            'Inventory & Logistics' => 'EMP-INV',
+            'Sales & Trade' => 'EMP-SLS',
+            'Finance & Accounting' => 'EMP-FIN',
+            'Farmer Subsidies' => 'EMP-SUB',
+            default => 'EMP-GEN',
+        };
+
+        $nextNumber = DB::table('erp_employees')
+            ->pluck('employee_code')
+            ->map(fn (string $code): int => preg_match('/^'.preg_quote($prefix, '/').'-(\d+)$/', $code, $matches) ? (int) $matches[1] : 0)
+            ->max() + 1;
+
+        return sprintf('%s-%03d', $prefix, $nextNumber);
     }
 
     /**

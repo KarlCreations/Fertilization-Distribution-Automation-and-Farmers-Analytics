@@ -16,7 +16,7 @@ interface RegisterForm extends Record<string, string> {
     password_confirmation: string;
 }
 
-export default function Register() {
+export default function Register({ farmerRegistration = false }: { farmerRegistration?: boolean }) {
     const { data, setData, post, processing, errors, reset } = useForm<RegisterForm>({
         name: '',
         email: '',
@@ -26,18 +26,18 @@ export default function Register() {
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
-        post(route('register'), {
+        post(farmerRegistration ? route('farmer-register.store') : route('register'), {
             onFinish: () => reset('password', 'password_confirmation'),
         });
     };
 
     return (
-        <AuthLayout title="Create an account" description="Enter your details below to create your account">
-            <Head title="Register" />
+        <AuthLayout loginType={farmerRegistration ? 'farmer' : 'staff'} title="Create an account" description="Enter your details below to create your account">
+            <Head title={farmerRegistration ? 'Create farmer account' : 'Register'} />
             <form className="flex flex-col gap-6" onSubmit={submit}>
                 <div className="grid gap-6">
                     <div className="grid gap-2">
-                        <Label htmlFor="name">Name</Label>
+                        <Label htmlFor="name">Full name</Label>
                         <Input
                             id="name"
                             type="text"

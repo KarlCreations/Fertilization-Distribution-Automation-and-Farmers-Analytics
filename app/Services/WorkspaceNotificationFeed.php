@@ -10,7 +10,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class WorkspaceNotificationFeed
 {
-    private const ADMIN_ROLES = ['executive', 'admin', 'operations_director'];
+    private const ADMIN_ROLES = ['manager', 'admin', 'operations_director'];
 
     /**
      * @return array{unreadCount: int, items: list<array{id: int, title: string, description: string, href: string, createdAt: string, isRead: bool}>}
@@ -177,7 +177,7 @@ class WorkspaceNotificationFeed
     {
         $isAdministrator = $user->role === null || in_array($user->role, self::ADMIN_ROLES, true);
         $routeName = match ($module) {
-            'farmers', 'subsidy' => $isAdministrator ? 'farmer-registry' : 'farmer-management-dashboard',
+            'farmers', 'subsidy' => $isAdministrator ? 'farmer-registry' : (in_array($user->role, ['field_operations', 'field_operations_staff'], true) ? 'field-operations-dashboard' : 'farmer-management-dashboard'),
             'inventory' => $isAdministrator ? 'inventory-warehouses' : 'inventory-dashboard',
             'sales', 'commodities' => $isAdministrator
                 ? 'sales-commodities'

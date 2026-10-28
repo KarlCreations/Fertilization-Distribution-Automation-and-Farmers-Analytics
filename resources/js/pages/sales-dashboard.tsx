@@ -51,9 +51,9 @@ interface Sale {
     zone_id: number;
     distributor: string;
     quantity: number | string;
-    unit_price: number | string;
-    total: number | string;
-    amount_paid: number | string;
+    price_per_unit: number | string;
+    total_amount: number | string;
+    paid_amount: number | string;
     outstanding_amount: number | string;
     payment_status: PaymentStatus;
     farmer_name: string;
@@ -78,7 +78,7 @@ interface PaginatedSales {
     last_page: number;
     from: number | null;
     to: number | null;
-    total: number;
+    total_amount: number;
     links: PaginationLink[];
 }
 
@@ -91,7 +91,7 @@ interface SelectOption {
     unit?: string;
     code?: string;
     zone_id?: number;
-    zone_no?: number;
+    zone_number?: number;
 }
 
 interface StockAvailability {
@@ -127,7 +127,7 @@ interface DashboardProps {
         zones: SelectOption[];
         stockAvailability: StockAvailability[];
     };
-    permissions: { canManageAll: boolean };
+    permissions: { canManageAll: boolean; canViewOverall: boolean };
     lastUpdated: string;
 }
 
@@ -136,6 +136,7 @@ interface Filters {
     search: string;
     start_date: string | null;
     end_date: string | null;
+    period: 'last_30' | 'all' | 'annual' | 'semi_annual' | 'quarterly';
     commodity_id: number | null;
     farmer_id: number | null;
     payment_status: PaymentStatus | null;
@@ -159,8 +160,8 @@ interface SaleForm {
     zone_id: string;
     distributor: string;
     quantity: string;
-    unit_price: string;
-    amount_paid: string;
+    price_per_unit: string;
+    paid_amount: string;
     payment_status: PaymentStatus;
     confirm_duplicate: boolean;
 }
@@ -177,10 +178,10 @@ const emptySaleForm = (): SaleForm => ({
     commodity_id: '',
     depot_id: '',
     zone_id: '',
-    distributor: 'Provincial Fertilizer Depot',
+    distributor: 'Sugar Mill Distributor',
     quantity: '',
-    unit_price: '',
-    amount_paid: '',
+    price_per_unit: '',
+    paid_amount: '',
     payment_status: 'unpaid',
     confirm_duplicate: false,
 });
@@ -273,17 +274,17 @@ function ChartCard({ title, description, data, currency = true }: { title: strin
 function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean; onOpenChange: (open: boolean) => void; sale: Sale | null; options: DashboardProps['options'] }) {
     const form = useForm<SaleForm>(emptySaleForm());
     const editing = sale !== null;
-    const total = Number(form.data.quantity || 0) * Number(form.data.unit_price || 0);
+    const total = Number(form.data.quantity || 0) * Number(form.data.price_per_unit || 0);
     const currentSaleQuantity = editing && Number(sale.commodity_id) === Number(form.data.commodity_id) && Number(sale.depot_id) === Number(form.data.depot_id) ? Number(sale.quantity) : 0;
     const availableStock = options.stockAvailability.find(
         (stock) => Number(stock.commodity_id) === Number(form.data.commodity_id) && Number(stock.depot_id) === Number(form.data.depot_id),
     );
     const availableQuantity = Number(availableStock?.available_quantity ?? 0) + currentSaleQuantity;
     const isPaymentValid = form.data.payment_status === 'paid'
-        ? Number(form.data.amount_paid || 0) === total
+        ? Number(form.data.paid_amount || 0) === total
         : form.data.payment_status === 'unpaid'
-            ? Number(form.data.amount_paid || 0) === 0
-            : Number(form.data.amount_paid || 0) > 0 && Number(form.data.amount_paid || 0) < total;
+            ? Number(form.data.paid_amount || 0) === 0
+            : Number(form.data.paid_amount || 0) > 0 && Number(form.data.paid_amount || 0) < total;
     const isFormValid = Boolean(
         form.data.sale_date
         && form.data.farmer_id
@@ -292,7 +293,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
         && form.data.zone_id
         && form.data.distributor.trim()
         && Number(form.data.quantity) > 0
-        && Number(form.data.unit_price) >= 0
+        && Number(form.data.price_per_unit) >= 0
         && Number(form.data.quantity) <= availableQuantity
         && isPaymentValid,
     );
@@ -309,14 +310,14 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                     zone_id: String(sale.zone_id),
                     distributor: sale.distributor,
                     quantity: String(sale.quantity),
-                    unit_price: String(sale.unit_price),
-                    amount_paid: String(sale.amount_paid),
+                    price_per_unit: String(sale.price_per_unit),
+                    paid_amount: String(sale.paid_amount),
                     payment_status: sale.payment_status,
                     confirm_duplicate: false,
                 }
                 : emptySaleForm());
         }
-    }, [open, sale, form]);
+    }, [open, sale]);
 
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -339,7 +340,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
         form.setData((data) => ({
             ...data,
             payment_status: status,
-            amount_paid: status === 'paid' ? total.toFixed(2) : status === 'unpaid' ? '0' : data.amount_paid,
+            paid_amount: status === 'paid' ? total.toFixed(2) : status === 'unpaid' ? '0' : data.paid_amount,
         }));
     };
 
@@ -347,7 +348,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
                 <DialogHeader>
-                    <DialogTitle>{editing ? `Edit sale #${sale.id}` : 'Record fertilizer sale'}</DialogTitle>
+                    <DialogTitle>{editing ? `Edit sale #${sale.id}` : 'Record sugar product sale'}</DialogTitle>
                     <DialogDescription>
                         Inventory is checked before saving. Required fields are marked with an asterisk.
                     </DialogDescription>
@@ -361,7 +362,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="distributor">Distributor *</Label>
-                            <Input id="distributor" className={salesControlClass} value={form.data.distributor} onChange={(event) => form.setData('distributor', event.target.value)} placeholder="e.g. Provincial Fertilizer Depot" />
+                            <Input id="distributor" className={salesControlClass} value={form.data.distributor} onChange={(event) => form.setData('distributor', event.target.value)} placeholder="e.g. Sugar Mill Distributor" />
                             <InputError message={form.errors.distributor} />
                         </div>
                         <div className="grid gap-2">
@@ -373,9 +374,9 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                             <InputError message={form.errors.farmer_id} />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="commodity_id">Fertilizer type *</Label>
+                            <Label htmlFor="commodity_id">Sugar product *</Label>
                             <select id="commodity_id" value={form.data.commodity_id} onChange={(event) => form.setData('commodity_id', event.target.value)} className={salesSelectClass} required>
-                                <option value="">Choose a fertilizer</option>
+                                <option value="">Choose a sugar product</option>
                                 {options.commodities.map((commodity) => <option key={commodity.id} value={commodity.id}>{commodity.name}{commodity.grade ? ` (${commodity.grade})` : ''} — {commodity.unit}</option>)}
                             </select>
                             <InputError message={form.errors.commodity_id} />
@@ -392,7 +393,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                             <Label htmlFor="zone_id">Sales area *</Label>
                             <select id="zone_id" value={form.data.zone_id} onChange={(event) => form.setData('zone_id', event.target.value)} className={salesSelectClass} required>
                                 <option value="">Choose an area</option>
-                                {options.zones.map((zone) => <option key={zone.id} value={zone.id}>Zone {zone.zone_no}: {zone.name}</option>)}
+                                {options.zones.map((zone) => <option key={zone.id} value={zone.id}>Zone {zone.zone_number}: {zone.name}</option>)}
                             </select>
                             <InputError message={form.errors.zone_id} />
                         </div>
@@ -403,9 +404,9 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                             <InputError message={form.errors.quantity} />
                         </div>
                         <div className="grid gap-2">
-                            <Label htmlFor="unit_price">Unit price (₱) *</Label>
-                            <Input id="unit_price" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.unit_price} onChange={(event) => form.setData('unit_price', event.target.value)} />
-                            <InputError message={form.errors.unit_price} />
+                            <Label htmlFor="price_per_unit">Unit price (₱) *</Label>
+                            <Input id="price_per_unit" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.price_per_unit} onChange={(event) => form.setData('price_per_unit', event.target.value)} />
+                            <InputError message={form.errors.price_per_unit} />
                         </div>
                     </div>
                     <div className="rounded-lg bg-slate-50 p-4">
@@ -424,9 +425,9 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                                 <InputError message={form.errors.payment_status} />
                             </div>
                             <div className="grid gap-2">
-                                <Label htmlFor="amount_paid">Amount received (₱) *</Label>
-                                <Input id="amount_paid" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.amount_paid} disabled={form.data.payment_status === 'unpaid'} onChange={(event) => form.setData('amount_paid', event.target.value)} />
-                                <InputError message={form.errors.amount_paid} />
+                                <Label htmlFor="paid_amount">Amount received (₱) *</Label>
+                                <Input id="paid_amount" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.paid_amount} disabled={form.data.payment_status === 'unpaid'} onChange={(event) => form.setData('paid_amount', event.target.value)} />
+                                <InputError message={form.errors.paid_amount} />
                             </div>
                         </div>
                     </div>
@@ -463,6 +464,7 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
     const [draftFilters, setDraftFilters] = useState<Filters>(filters);
     const [selectedSales, setSelectedSales] = useState<number[]>([]);
     const [onboardingVisible, setOnboardingVisible] = useState(() => typeof window !== 'undefined' && localStorage.getItem('sales-onboarding-dismissed') !== 'true');
+    const isExecutiveReadOnly = auth.user.role === 'executive';
     const [presets, setPresets] = useState<{ name: string; filters: Filters }[]>(() => {
         if (typeof window === 'undefined') return [];
         try { return JSON.parse(localStorage.getItem('sales-filter-presets') ?? '[]') as { name: string; filters: Filters }[]; } catch { return []; }
@@ -508,7 +510,7 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
     };
 
     const clearFilters = () => {
-        const cleared = { ...filters, search: '', start_date: null, end_date: null, commodity_id: null, farmer_id: null, payment_status: null, zone_id: null, sort: 'sale_date' as const, direction: 'desc' as const };
+        const cleared = { ...filters, search: '', start_date: null, end_date: null, period: 'last_30' as const, commodity_id: null, farmer_id: null, payment_status: null, zone_id: null, sort: 'sale_date' as const, direction: 'desc' as const };
         setDraftFilters(cleared);
         applyFilters(cleared);
     };
@@ -525,8 +527,8 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
     const exportSelected = () => {
         const selected = sales.data.filter((sale) => selectedSales.includes(sale.id));
         const rows = [
-            ['Sale #', 'Date', 'Farmer', 'Fertilizer', 'Quantity', 'Total', 'Payment status', 'Area'],
-            ...selected.map((sale) => [sale.id, sale.sale_date, sale.farmer_name, sale.commodity_name, sale.quantity, sale.total, paymentLabel(sale.payment_status), sale.zone_name]),
+            ['Sale #', 'Date', 'Farmer', 'Sugar product', 'Quantity', 'Total', 'Payment status', 'Area'],
+            ...selected.map((sale) => [sale.id, sale.sale_date, sale.farmer_name, sale.commodity_name, sale.quantity, sale.total_amount, paymentLabel(sale.payment_status), sale.zone_name]),
         ];
         const csv = rows.map((row) => row.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(',')).join('\n');
         const link = document.createElement('a');
@@ -570,7 +572,7 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                         </SheetContent>
                     </Sheet>
                     <div className="min-w-0">
-                        <p className="text-sm font-semibold text-slate-950">Fertilizer sales</p>
+                        <p className="text-sm font-semibold text-slate-950">Sugar products sales</p>
                         <p className="hidden text-xs text-slate-500 sm:block">Sales operations</p>
                     </div>
                     <div className="ml-auto flex items-center gap-2">
@@ -584,13 +586,13 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                         <div className="no-print mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
                             <div>
                                 <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs font-medium text-slate-500"><span>Operations</span><ChevronRight className="size-3" /><span className="text-blue-700">Sales dashboard</span></nav>
-                                <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">Fertilizer sales dashboard</h1>
-                                <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Record fertilizer sales, check stock before dispatch, and follow payments by farmer and area.</p>
+                                <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">Sugar products sales dashboard</h1>
+                                <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Record raw sugar cane, refined brown sugar, white sugar, and molasses sales while tracking stock and payments.</p>
                             </div>
                             <div className="flex flex-wrap gap-2">
                                 <Button variant="outline" size="sm" className={salesOutlineButtonClass} onClick={() => window.print()}><FileText /> Save as PDF</Button>
                                 <Button asChild variant="outline" size="sm" className={salesOutlineButtonClass}><a href={`${route('sales-dashboard.export.csv')}?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== null).map(([key, value]) => [key, String(value)])).toString()}`}><Download /> Export CSV</a></Button>
-                                <Button size="sm" onClick={() => { setEditingSale(null); setFormOpen(true); }}><Plus /> Record sale <span className="hidden text-xs opacity-70 sm:inline">(N)</span></Button>
+                                {!isExecutiveReadOnly && <Button className="bg-[#175cd3] text-white hover:bg-[#1849a9]" size="sm" onClick={() => { setEditingSale(null); setFormOpen(true); }}><Plus /> Record sale <span className="hidden text-xs opacity-70 sm:inline">(N)</span></Button>}
                             </div>
                         </div>
 
@@ -610,7 +612,7 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                                 <Info className="text-blue-700" />
                                 <AlertTitle>Start with a sale</AlertTitle>
                                 <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                                    <span>Choose the farmer, fertilizer, and source depot. The system checks stock before it records the transaction.</span>
+                                    <span>Choose the farmer, sugar product, and source depot. The system checks stock before it records the transaction.</span>
                                     <Button variant="outline" size="sm" className={salesOutlineButtonClass} onClick={dismissOnboarding}><X /> Got it</Button>
                                 </AlertDescription>
                             </Alert>
@@ -618,25 +620,27 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
 
                         <p className="mb-4 text-xs text-slate-500">Last updated {new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(lastUpdated))}</p>
 
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Sales summary">
+                        {!permissions.canViewOverall && <Alert className="mb-5 border-amber-200 bg-amber-50 text-amber-950"><AlertCircle className="text-amber-700" /><AlertTitle>Personal sales view</AlertTitle><AlertDescription>You can view and manage only the sales records you recorded. Overall company sales totals and analytics are restricted to executives and managers.</AlertDescription></Alert>}
+
+                        {permissions.canViewOverall && <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Sales summary">
                             <MetricCard label="Total sales" value={formatCurrency(metrics.totalSales)} help="Value of all sales matching the current filters." icon={WalletCards} tone="bg-blue-50 text-blue-700" />
-                            <MetricCard label="Total volume" value={`${formatNumber(metrics.totalVolume)} units`} help="Total fertilizer quantity sold in the current view. Product units appear in each transaction." icon={PackageCheck} tone="bg-emerald-50 text-emerald-700" />
+                            <MetricCard label="Total volume" value={`${formatNumber(metrics.totalVolume)} units`} help="Total sugar product quantity sold in the current view. Product units appear in each transaction." icon={PackageCheck} tone="bg-emerald-50 text-emerald-700" />
                             <MetricCard label="Transactions" value={formatNumber(metrics.transactions)} help="Number of sale records matching the current filters." icon={TrendingUp} tone="bg-violet-50 text-violet-700" />
                             <MetricCard label="Outstanding payments" value={formatCurrency(metrics.outstandingPayments)} help="The unpaid portion of sales, including unpaid and partially paid transactions." icon={AlertCircle} tone="bg-rose-50 text-rose-700" />
-                        </section>
+                        </section>}
 
-                        <section className="no-print mt-6 grid gap-4 xl:grid-cols-2">
+                        {permissions.canViewOverall && <section className="no-print mt-6 grid gap-4 xl:grid-cols-2">
                             <ChartCard title="Sales over time" description="Daily sales value for the selected period." data={charts.salesOverTime} />
-                            <ChartCard title="Sales by fertilizer type" description="Highest-value fertilizer products." data={charts.byFertilizer} />
+                            <ChartCard title="Sales by sugar product" description="Highest-value sugar products." data={charts.byFertilizer} />
                             <ChartCard title="Top farmers" description="Farmers with the highest recorded sales value." data={charts.topFarmers} />
                             <ChartCard title="Sales by area" description="Sales value grouped by sales area." data={charts.byArea} />
-                        </section>
+                        </section>}
 
                         <section className="no-print mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Sales filters">
                             <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
                                 <div>
                                     <h2 className="text-sm font-semibold text-slate-950">Find sales</h2>
-                                    <p className="mt-1 text-xs text-slate-500">Search by farmer, farmer ID, fertilizer, distributor, or area. Press / to focus search.</p>
+                                    <p className="mt-1 text-xs text-slate-500">Search by farmer, farmer ID, sugar product, distributor, or area. Press / to focus search.</p>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-2">
                                     <Button variant="outline" size="sm" className={salesOutlineButtonClass} onClick={savePreset}><SlidersHorizontal /> Save current filters</Button>
@@ -648,26 +652,33 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                                 <label className="relative xl:col-span-2">
                                     <span className="sr-only">Search sales</span>
                                     <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
-                                    <Input ref={searchInput} value={draftFilters.search} onChange={(event) => setDraftFilters({ ...draftFilters, search: event.target.value })} className={`${salesControlClass} pl-9`} placeholder="Search farmer, fertilizer, distributor, or area" />
+                                    <Input ref={searchInput} value={draftFilters.search} onChange={(event) => setDraftFilters({ ...draftFilters, search: event.target.value })} className={`${salesControlClass} pl-9`} placeholder="Search farmer, sugar product, distributor, or area" />
                                 </label>
                                 <div className="grid grid-cols-2 gap-2">
                                     <Input aria-label="Start date" className={salesControlClass} type="date" value={draftFilters.start_date ?? ''} onChange={(event) => setDraftFilters({ ...draftFilters, start_date: event.target.value || null })} />
                                     <Input aria-label="End date" className={salesControlClass} type="date" value={draftFilters.end_date ?? ''} onChange={(event) => setDraftFilters({ ...draftFilters, end_date: event.target.value || null })} />
                                 </div>
+                                <select aria-label="Sales chart period" value={draftFilters.period} onChange={(event) => setDraftFilters({ ...draftFilters, period: event.target.value as Filters['period'] })} className={salesSelectClass}>
+                                    <option value="last_30">Latest 30 days</option>
+                                    <option value="annual">Annual</option>
+                                    <option value="semi_annual">Semi-annual</option>
+                                    <option value="quarterly">Quarterly</option>
+                                    <option value="all">All dates</option>
+                                </select>
                                 <Button type="submit" className="!bg-slate-950 !text-white hover:!bg-slate-800" disabled={isLoading}>{isLoading ? <LoaderCircle className="animate-spin" /> : <Filter />} Apply filters</Button>
-                                <select aria-label="Filter by fertilizer" value={draftFilters.commodity_id ?? ''} onChange={(event) => setDraftFilters({ ...draftFilters, commodity_id: event.target.value ? Number(event.target.value) : null })} className={salesSelectClass}><option value="">All fertilizer types</option>{options.commodities.map((commodity) => <option key={commodity.id} value={commodity.id}>{commodity.name}</option>)}</select>
+                                <select aria-label="Filter by sugar product" value={draftFilters.commodity_id ?? ''} onChange={(event) => setDraftFilters({ ...draftFilters, commodity_id: event.target.value ? Number(event.target.value) : null })} className={salesSelectClass}><option value="">All sugar products</option>{options.commodities.map((commodity) => <option key={commodity.id} value={commodity.id}>{commodity.name}</option>)}</select>
                                 <select aria-label="Filter by farmer" value={draftFilters.farmer_id ?? ''} onChange={(event) => setDraftFilters({ ...draftFilters, farmer_id: event.target.value ? Number(event.target.value) : null })} className={salesSelectClass}><option value="">All farmers</option>{options.farmers.map((farmer) => <option key={farmer.id} value={farmer.id}>{farmer.full_name}</option>)}</select>
                                 <select aria-label="Filter by payment status" value={draftFilters.payment_status ?? ''} onChange={(event) => setDraftFilters({ ...draftFilters, payment_status: (event.target.value || null) as PaymentStatus | null })} className={salesSelectClass}><option value="">All payment statuses</option><option value="paid">Paid</option><option value="partial">Partly paid</option><option value="unpaid">Unpaid</option></select>
                                 <select aria-label="Filter by sales area" value={draftFilters.zone_id ?? ''} onChange={(event) => setDraftFilters({ ...draftFilters, zone_id: event.target.value ? Number(event.target.value) : null })} className={salesSelectClass}><option value="">All areas</option>{options.zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}</option>)}</select>
                             </form>
-                            {activeFilterCount > 0 && <div className="mt-4 flex flex-wrap gap-2" aria-label="Active filters"><span className="text-xs font-medium text-slate-500">Active:</span>{filters.search && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Search: {filters.search}</span>}{filters.start_date && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">From: {formatDate(filters.start_date)}</span>}{filters.end_date && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">To: {formatDate(filters.end_date)}</span>}{filters.commodity_id && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Fertilizer: {options.commodities.find((item) => item.id === filters.commodity_id)?.name}</span>}{filters.farmer_id && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Farmer: {options.farmers.find((item) => item.id === filters.farmer_id)?.full_name}</span>}{filters.payment_status && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">{paymentLabel(filters.payment_status)}</span>}{filters.zone_id && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Area: {options.zones.find((item) => item.id === filters.zone_id)?.name}</span>}<span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} applied</span></div>}
+                            {activeFilterCount > 0 && <div className="mt-4 flex flex-wrap gap-2" aria-label="Active filters"><span className="text-xs font-medium text-slate-500">Active:</span>{filters.search && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Search: {filters.search}</span>}{filters.start_date && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">From: {formatDate(filters.start_date)}</span>}{filters.end_date && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">To: {formatDate(filters.end_date)}</span>}{filters.commodity_id && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Sugar product: {options.commodities.find((item) => item.id === filters.commodity_id)?.name}</span>}{filters.farmer_id && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Farmer: {options.farmers.find((item) => item.id === filters.farmer_id)?.full_name}</span>}{filters.payment_status && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">{paymentLabel(filters.payment_status)}</span>}{filters.zone_id && <span className="rounded-full bg-blue-50 px-2 py-1 text-xs text-blue-800">Area: {options.zones.find((item) => item.id === filters.zone_id)?.name}</span>}<span className="rounded-full bg-slate-100 px-2 py-1 text-xs text-slate-600">{activeFilterCount} filter{activeFilterCount === 1 ? '' : 's'} applied</span></div>}
                         </section>
 
                         <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                             <div className="no-print flex flex-col gap-3 border-b border-slate-200 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                                 <div>
                                     <h2 className="text-sm font-semibold text-slate-950">Sales records</h2>
-                                    <p className="mt-1 text-xs text-slate-500">{sales.total} transaction{sales.total === 1 ? '' : 's'} found. Staff can change only their own records.</p>
+                                    <p className="mt-1 text-xs text-slate-500">{sales.total} transaction{sales.total === 1 ? '' : 's'} found. Staff can view all records and change only their own records.</p>
                                 </div>
                                 {selectedSales.length > 0 && <div className="flex items-center gap-2 rounded-lg bg-slate-100 p-1.5"><span className="px-2 text-xs font-medium text-slate-700">{selectedSales.length} selected</span><Button variant="outline" size="sm" onClick={exportSelected}><Download /> Export selected</Button><Button variant="ghost" size="sm" onClick={() => setSelectedSales([])}>Clear</Button></div>}
                             </div>
@@ -678,7 +689,7 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                                             <th className="w-12 px-4 py-3"><Checkbox checked={sales.data.length > 0 && selectedSales.length === sales.data.length} onCheckedChange={togglePage} aria-label="Select all visible sales" /></th>
                                             <th className="px-4 py-3"><SortButton label="Date" field="sale_date" filters={filters} onSort={changeSort} /></th>
                                             <th className="px-4 py-3"><SortButton label="Farmer" field="farmer" filters={filters} onSort={changeSort} /></th>
-                                            <th className="px-4 py-3"><SortButton label="Fertilizer" field="fertilizer" filters={filters} onSort={changeSort} /></th>
+                                            <th className="px-4 py-3"><SortButton label="Sugar product" field="fertilizer" filters={filters} onSort={changeSort} /></th>
                                             <th className="px-4 py-3 text-right"><SortButton label="Quantity" field="quantity" filters={filters} onSort={changeSort} /></th>
                                             <th className="px-4 py-3 text-right"><SortButton label="Total" field="total" filters={filters} onSort={changeSort} /></th>
                                             <th className="px-4 py-3"><SortButton label="Payment" field="payment_status" filters={filters} onSort={changeSort} /></th>
@@ -687,7 +698,7 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-slate-200">
-                                        {isLoading ? <TableSkeleton /> : sales.data.length === 0 ? <EmptySalesState onCreate={() => { setEditingSale(null); setFormOpen(true); }} /> : sales.data.map((sale) => (
+                                        {isLoading ? <TableSkeleton /> : sales.data.length === 0 ? <EmptySalesState canCreate={!isExecutiveReadOnly} onCreate={() => { setEditingSale(null); setFormOpen(true); }} /> : sales.data.map((sale) => (
                                             <SaleRow key={sale.id} sale={sale} selected={selectedSales.includes(sale.id)} onToggle={() => toggleSelected(sale.id)} onEdit={() => { setEditingSale(sale); setFormOpen(true); }} onDelete={() => setSaleToDelete(sale)} />
                                         ))}
                                     </tbody>
@@ -722,19 +733,19 @@ function SaleRow({ sale, selected, onToggle, onEdit, onDelete }: { sale: Sale; s
                 <td className="px-4 py-4"><p className="font-medium text-slate-950">{sale.farmer_name}</p><p className="mt-1 text-xs text-slate-500">{sale.farmer_reference}</p></td>
                 <td className="px-4 py-4"><p className="font-medium text-slate-800">{sale.commodity_name}</p><p className="mt-1 text-xs text-slate-500">{sale.commodity_grade ?? 'Standard grade'} · {sale.depot_name}</p></td>
                 <td className="px-4 py-4 text-right text-slate-700">{formatNumber(sale.quantity)}<p className="mt-1 text-xs text-slate-500">{sale.commodity_unit}</p></td>
-                <td className="px-4 py-4 text-right"><p className="font-medium text-slate-950">{formatCurrency(sale.total)}</p><p className="mt-1 text-xs text-slate-500">{formatCurrency(sale.unit_price)} / unit</p></td>
+                <td className="px-4 py-4 text-right"><p className="font-medium text-slate-950">{formatCurrency(sale.total_amount)}</p><p className="mt-1 text-xs text-slate-500">{formatCurrency(sale.price_per_unit)} / unit</p></td>
                 <td className="px-4 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusClasses(sale.payment_status)}`}>{paymentLabel(sale.payment_status)}</span>{Number(sale.outstanding_amount) > 0 && <p className="mt-1 text-xs text-rose-700">{formatCurrency(sale.outstanding_amount)} due</p>}</td>
                 <td className="px-4 py-4"><p className="text-slate-700">{sale.zone_name}</p><p className="mt-1 text-xs text-slate-500">{sale.distributor}</p></td>
                 <td className="no-print px-4 py-4"><div className="flex justify-end gap-1">{sale.can_edit ? <><Button variant="ghost" size="icon" onClick={onEdit} aria-label={`Edit sale ${sale.id}`}><Pencil /></Button><Button variant="ghost" size="icon" className="text-rose-700 hover:bg-rose-50 hover:text-rose-800" onClick={onDelete} aria-label={`Delete sale ${sale.id}`}><Trash2 /></Button></> : <span className="text-xs text-slate-500">View only</span>}</div></td>
             </tr>
-            <tr className="bg-slate-50/60"><td colSpan={9} className="px-4 pb-3"><details><summary className="cursor-pointer text-xs font-medium text-blue-700 hover:text-blue-900">Show payment and stock details</summary><div className="mt-2 grid gap-2 text-xs text-slate-600 sm:grid-cols-3"><span>Amount received: <strong className="text-slate-900">{formatCurrency(sale.amount_paid)}</strong></span><span>Outstanding: <strong className="text-slate-900">{formatCurrency(sale.outstanding_amount)}</strong></span><span>Stock source: <strong className="text-slate-900">{sale.depot_name}</strong></span></div></details></td></tr>
+            <tr className="bg-slate-50/60"><td colSpan={9} className="px-4 pb-3"><details><summary className="cursor-pointer text-xs font-medium text-blue-700 hover:text-blue-900">Show payment and stock details</summary><div className="mt-2 grid gap-2 text-xs text-slate-600 sm:grid-cols-3"><span>Amount received: <strong className="text-slate-900">{formatCurrency(sale.paid_amount)}</strong></span><span>Outstanding: <strong className="text-slate-900">{formatCurrency(sale.outstanding_amount)}</strong></span><span>Stock source: <strong className="text-slate-900">{sale.depot_name}</strong></span></div></details></td></tr>
         </>
     );
 }
 
 function TableSkeleton() { return <>{Array.from({ length: 5 }).map((_, index) => <tr key={index}><td colSpan={9} className="px-4 py-4"><Skeleton className="h-8 w-full" /></td></tr>)}</>; }
 
-function EmptySalesState({ onCreate }: { onCreate: () => void }) { return <tr><td colSpan={9} className="px-4 py-16"><div className="mx-auto flex max-w-md flex-col items-center text-center"><PackageCheck className="size-9 text-slate-400" /><h3 className="mt-3 font-semibold text-slate-950">No sales match this view</h3><p className="mt-2 text-sm leading-6 text-slate-600">Try clearing filters, or record the first sale. Inventory is checked automatically before dispatch.</p><Button className="mt-4" size="sm" onClick={onCreate}><Plus /> Record first sale</Button></div></td></tr>; }
+function EmptySalesState({ onCreate, canCreate }: { onCreate: () => void; canCreate: boolean }) { return <tr><td colSpan={9} className="px-4 py-16"><div className="mx-auto flex max-w-md flex-col items-center text-center"><PackageCheck className="size-9 text-slate-400" /><h3 className="mt-3 font-semibold text-slate-950">No sales match this view</h3><p className="mt-2 text-sm leading-6 text-slate-600">Try clearing filters, or record the first sale. Inventory is checked automatically before dispatch.</p>{canCreate && <Button className="mt-4 bg-[#175cd3] text-white hover:bg-[#1849a9]" size="sm" onClick={onCreate}><Plus /> Record first sale</Button>}</div></td></tr>; }
 
 function Pagination({ links }: { links: PaginationLink[] }) { return <div className="flex items-center gap-1">{links.map((link, index) => <Link key={`${link.label}-${index}`} href={link.url ?? '#'} preserveScroll className={`flex size-8 items-center justify-center rounded text-xs ${link.active ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'} ${link.url === null ? 'pointer-events-none opacity-40' : ''}`} aria-label={link.label.replace('&laquo;', 'Previous').replace('&raquo;', 'Next')}>{link.label.replace('&laquo;', '‹').replace('&raquo;', '›')}</Link>)}</div>; }
 

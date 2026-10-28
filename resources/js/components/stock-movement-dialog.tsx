@@ -7,9 +7,9 @@ type StockOption = {
     id: number;
     depot_id: number;
     commodity_name: string;
-    lot_no: string;
+    lot_number: string;
     depot_name: string;
-    on_hand_qty: number;
+    on_hand_quantity: number;
 };
 
 type DepotOption = { id: number; name: string };
@@ -101,7 +101,7 @@ export default function StockMovementDialog({
                             <option value="">Select stock and depot</option>
                             {stocks.map((stock) => (
                                 <option key={stock.id} value={stock.id}>
-                                    {stock.commodity_name} · {stock.lot_no} · {stock.depot_name} ({Number(stock.on_hand_qty).toLocaleString()} MT)
+                                    {stock.commodity_name} · {stock.lot_number} · {stock.depot_name} ({Number(stock.on_hand_quantity).toLocaleString()} MT)
                                 </option>
                             ))}
                         </select>

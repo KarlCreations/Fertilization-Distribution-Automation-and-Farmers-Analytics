@@ -35,7 +35,7 @@ export default function PowerBiReport({ title = 'Power BI report' }: { title?: s
     }
 
     return (
-        <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white">
+            <section className="min-w-0 max-w-full overflow-hidden rounded-lg border border-[#eaecf0] bg-white">
             <div className="border-b border-[#eaecf0] px-5 py-4 text-sm font-semibold text-[#101828]">{title}</div>
             <PowerBIEmbed
                 embedConfig={config}
@@ -46,7 +46,7 @@ export default function PowerBiReport({ title = 'Power BI report' }: { title?: s
                 getEmbeddedComponent={(embeddedReport) => {
                     reportRef.current = embeddedReport as Report;
                 }}
-                cssClassName="h-[560px] w-full"
+                cssClassName="block h-[560px] max-w-full min-w-0 w-full"
             />
         </section>
     );

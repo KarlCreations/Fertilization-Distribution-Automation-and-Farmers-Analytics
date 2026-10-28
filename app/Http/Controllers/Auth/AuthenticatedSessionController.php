@@ -9,6 +9,7 @@ use Database\Seeders\DevelopmentQuickAccessSeeder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -75,7 +76,7 @@ class AuthenticatedSessionController extends Controller
         abort_unless(app()->environment('local'), 404);
 
         $validated = $request->validate([
-            'account' => ['required', 'string', 'in:finance,executive,inventory,sales,hr,subsidy,field_operations'],
+            'account' => ['required', 'string', 'in:finance,executive,inventory,sales,hr,subsidy,field_operations,farmer'],
         ]);
         $account = $this->developmentAccounts()[$validated['account']];
 
@@ -88,6 +89,10 @@ class AuthenticatedSessionController extends Controller
                 'email_verified_at' => now(),
             ],
         );
+
+        if ($account['role'] === 'farmer' && ! $user->farmer_id) {
+            $user->forceFill(['farmer_id' => DB::table('erp_farmers')->value('id')])->save();
+        }
 
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
@@ -107,7 +112,8 @@ class AuthenticatedSessionController extends Controller
             'sales' => ['label' => 'Sales staff', 'name' => 'Sales Staff', 'email' => 'sales.staff@example.com', 'role' => 'sales'],
             'hr' => ['label' => 'HR employee', 'name' => 'HR Employee', 'email' => 'hr.employee@example.com', 'role' => 'hr'],
             'subsidy' => ['label' => 'Subsidy staff', 'name' => 'Subsidy Staff', 'email' => 'subsidy.staff@example.com', 'role' => 'subsidy'],
-            'field_operations' => ['label' => 'Field operations', 'name' => 'Field Operations Staff', 'email' => 'field.operations@example.com', 'role' => 'field_operations'],
+            'field_operations' => ['label' => 'Field operations supervisor', 'name' => 'Field Operations Supervisor', 'email' => 'field.operations@example.com', 'role' => 'field_operations'],
+            'farmer' => ['label' => 'Farmer demo', 'name' => 'Farmer Demo', 'email' => 'farmer@example.com', 'role' => 'farmer'],
         ];
     }
 
@@ -115,7 +121,9 @@ class AuthenticatedSessionController extends Controller
     {
         $user = $request->user();
         $allowedDashboards = match ($user?->role) {
-            'subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff' => ['farmer-management-dashboard', 'farmer-registry'],
+            'farmer' => ['farmer-dashboard'],
+            'subsidy', 'subsidy_staff' => ['farmer-management-dashboard', 'farmer-registry'],
+            'field_operations', 'field_operations_staff' => ['field-operations-dashboard', 'field-activities.index'],
             'inventory', 'inventory_staff' => ['inventory-dashboard'],
             'sales', 'sales_staff' => ['sales-dashboard', 'sales-commodities'],
             'finance', 'finance_staff' => ['finance-dashboard', 'finance-impact'],
@@ -129,7 +137,9 @@ class AuthenticatedSessionController extends Controller
         }
 
         return match ($request->user()?->role) {
-            'subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff' => route('farmer-management-dashboard', absolute: false),
+            'farmer' => route('farmer-dashboard', absolute: false),
+            'subsidy', 'subsidy_staff' => route('farmer-management-dashboard', absolute: false),
+            'field_operations', 'field_operations_staff' => route('field-operations-dashboard', absolute: false),
             'inventory', 'inventory_staff' => route('inventory-dashboard', absolute: false),
             'sales', 'sales_staff' => route('sales-dashboard', absolute: false),
             'finance', 'finance_staff' => route('finance-dashboard', absolute: false),

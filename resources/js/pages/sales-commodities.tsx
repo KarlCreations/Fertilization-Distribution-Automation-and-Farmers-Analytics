@@ -18,7 +18,7 @@ import {
     UsersRound,
     WalletCards,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import CrudManager from '@/components/crud-manager';
 import WorkspaceHelpButton from '@/components/workspace-help-button';
@@ -155,8 +155,8 @@ type Contract = {
     counterparty: string | null;
     status: string;
     contract_type: string;
-    volume_mt: number | null;
-    price_per_mt: number | null;
+    volume_quantity: number | null;
+    price_per_unit: number | null;
     commodity_id: number;
     commodity_name: string;
     grade: string | null;
@@ -167,6 +167,10 @@ export default function SalesCommodities({
     contracts,
     commodities,
     commodityRecords,
+    reorderRecommendations,
+    commoditySnapshots,
+    shipments,
+    complianceRecords,
 }: {
     salesMetrics: Record<string, number>;
     contracts: Contract[];
@@ -179,11 +183,19 @@ export default function SalesCommodities({
         grade: string | null;
         unit: string;
         is_hazardous: boolean;
+        is_active: boolean;
+        approval_status: string;
     }[];
+    reorderRecommendations: { title: string; description: string; status: string }[];
+    commoditySnapshots: { name: string; unit: string; average_sale_price: number; average_contract_price: number; sales_count: number }[];
+    shipments: { reference: string; transport_mode: string; origin: string; destination: string; estimated_arrival: string | null; cargo_quantity: number; status: string }[];
+    complianceRecords: { document_type: string; counterparty: string; status: string; due_date: string | null }[];
 }) {
     const { auth } = usePage<SharedData>().props;
+    const isExecutiveReadOnly = auth.user.role === 'executive';
     const [contractTypeFilter, setContractTypeFilter] = useState<'all' | 'export' | 'domestic'>('all');
     const [contractSearch, setContractSearch] = useState('');
+    const [contractPage, setContractPage] = useState(1);
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
     const columns = ['Contract & reference', 'Counterparty', 'Commodity & grade', 'Volume & terms', 'Logistics / manifest', 'Settlement'];
     const filteredContracts = contracts.filter((contract) => {
@@ -201,6 +213,19 @@ export default function SalesCommodities({
 
         return matchesType && searchableText.includes(contractSearch.trim().toLowerCase());
     });
+    const contractPageSize = 20;
+    const contractPageCount = Math.max(1, Math.ceil(filteredContracts.length / contractPageSize));
+    const visibleContracts = filteredContracts.slice((contractPage - 1) * contractPageSize, contractPage * contractPageSize);
+
+    useEffect(() => {
+        setContractPage(1);
+    }, [contractSearch, contractTypeFilter]);
+
+    useEffect(() => {
+        if (contractPage > contractPageCount) {
+            setContractPage(contractPageCount);
+        }
+    }, [contractPage, contractPageCount]);
 
     function exportContracts() {
         const headers = ['Contract reference', 'Counterparty', 'Commodity', 'Grade', 'Type', 'Status', 'Volume (MT)', 'Price per MT'];
@@ -211,8 +236,8 @@ export default function SalesCommodities({
             contract.grade ?? '',
             contract.contract_type,
             contract.status,
-            contract.volume_mt ?? 0,
-            contract.price_per_mt ?? 0,
+            contract.volume_quantity ?? 0,
+            contract.price_per_unit ?? 0,
         ]);
         const csv = [headers, ...rows].map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -289,6 +314,7 @@ export default function SalesCommodities({
                                 </button>
                                 <button
                                     type="button"
+                                    hidden={isExecutiveReadOnly}
                                     onClick={() => document.getElementById('contract-crud')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                                     className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
                                 >
@@ -329,7 +355,7 @@ export default function SalesCommodities({
                             updateUrl={(id) => route('trade-contracts.update', { tradeContract: id })}
                             deleteUrl={(id) => route('trade-contracts.destroy', { tradeContract: id })}
                             fields={[
-                                { name: 'contract_ref', label: 'Contract reference', required: true },
+                                { name: 'contract_ref', label: 'Contract reference (auto-generated)', readOnly: true, hideOnCreate: true },
                                 { name: 'counterparty', label: 'Counterparty' },
                                 {
                                     name: 'commodity_id',
@@ -359,8 +385,8 @@ export default function SalesCommodities({
                                     required: true,
                                     options: ['draft', 'active', 'completed', 'cancelled'].map((status) => ({ label: status, value: status })),
                                 },
-                                { name: 'volume_mt', label: 'Volume (MT)', type: 'number' },
-                                { name: 'price_per_mt', label: 'Price per MT', type: 'number' },
+                                { name: 'volume_quantity', label: 'Volume (MT)', type: 'number' },
+                                { name: 'price_per_unit', label: 'Price per MT', type: 'number' },
                             ]}
                         />
                         <CrudManager
@@ -371,12 +397,14 @@ export default function SalesCommodities({
                             updateUrl={(id) => route('commodities.update', { commodity: id })}
                             deleteUrl={(id) => route('commodities.destroy', { commodity: id })}
                             fields={[
-                                { name: 'sku', label: 'SKU', required: true },
+                                { name: 'sku', label: 'SKU (auto-generated)', readOnly: true, hideOnCreate: true },
                                 { name: 'name', label: 'Commodity name', required: true },
-                                { name: 'category', label: 'Category', required: true },
+                                { name: 'category', label: 'Category', type: 'select', required: true, readOnlyOnEdit: true, options: [{ label: 'Sugar product', value: 'sugar_product' }, { label: 'Fertilizer', value: 'fertilizer' }] },
                                 { name: 'grade', label: 'Grade' },
                                 { name: 'unit', label: 'Unit', required: true },
                                 { name: 'is_hazardous', label: 'Hazardous material', type: 'checkbox' },
+                                { name: 'is_active', label: 'Active / available for use', type: 'checkbox' },
+                                { name: 'approval_status', label: 'Approval status', readOnly: true, hideOnCreate: true },
                             ]}
                         />
                         <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -455,7 +483,7 @@ export default function SalesCommodities({
                                                         </td>
                                                     </tr>
                                                 ) : (
-                                                    filteredContracts.map((contract) => (
+                                                    visibleContracts.map((contract) => (
                                                         <tr key={contract.id} className="text-xs text-[#475467]">
                                                             <td className="px-5 py-4">
                                                                 <p className="font-medium text-[#101828]">{contract.contract_ref}</p>
@@ -467,13 +495,13 @@ export default function SalesCommodities({
                                                                 {contract.grade ? ` · ${contract.grade}` : ''}
                                                             </td>
                                                             <td className="px-5 py-4">
-                                                                {Number(contract.volume_mt ?? 0).toLocaleString()} MT
-                                                                <br />${Number(contract.price_per_mt ?? 0).toLocaleString()} / MT
+                                                                {Number(contract.volume_quantity ?? 0).toLocaleString()} MT
+                                                                <br />${Number(contract.price_per_unit ?? 0).toLocaleString()} / MT
                                                             </td>
                                                             <td className="px-5 py-4 capitalize">{contract.status}</td>
                                                             <td className="px-5 py-4">
                                                                 {(
-                                                                    Number(contract.volume_mt ?? 0) * Number(contract.price_per_mt ?? 0)
+                                                                    Number(contract.volume_quantity ?? 0) * Number(contract.price_per_unit ?? 0)
                                                                 ).toLocaleString()}
                                                             </td>
                                                         </tr>
@@ -482,21 +510,45 @@ export default function SalesCommodities({
                                             </tbody>
                                         </table>
                                     </div>
-                                    <div className="flex items-center justify-between border-t border-[#eaecf0] px-5 py-4 text-xs text-[#98a2b3]">
+                                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#eaecf0] px-5 py-4 text-xs text-[#98a2b3]">
                                         <span>
-                                            Showing {filteredContracts.length} of {contracts.length} trade contracts loaded from SQLite.
+                                            Showing {filteredContracts.length === 0 ? 0 : (contractPage - 1) * contractPageSize + 1}–
+                                            {Math.min(contractPage * contractPageSize, filteredContracts.length)} of {filteredContracts.length} matching contracts
+                                            ({contracts.length} loaded from SQLite).
                                         </span>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setContractPage((currentPage) => Math.max(1, currentPage - 1))}
+                                                disabled={contractPage === 1}
+                                                className="rounded-md border border-[#d0d5dd] px-3 py-1.5 font-medium text-[#475467] disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                                Previous
+                                            </button>
+                                            <span className="min-w-16 text-center text-[#667085]">
+                                                Page {contractPage} of {contractPageCount}
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setContractPage((currentPage) => Math.min(contractPageCount, currentPage + 1))}
+                                                disabled={contractPage >= contractPageCount}
+                                                className="rounded-md border border-[#d0d5dd] px-3 py-1.5 font-medium text-[#475467] disabled:cursor-not-allowed disabled:opacity-40"
+                                            >
+                                                Next
+                                            </button>
+                                        </div>
                                     </div>
                                 </Panel>
                                 <Panel title="Import reorder recommendation engine" icon={Sparkles}>
                                     <div className="grid gap-3 px-5 pb-5 md:grid-cols-3">
-                                        {['Priority reorders', 'Market advisory', 'Stock balancing'].map((label) => (
-                                            <EmptyState
-                                                key={label}
-                                                title={label}
-                                                description="Recommendations will be generated from inventory and trade analytics."
-                                                className="h-40"
-                                            />
+                                        {reorderRecommendations.length === 0 ? <EmptyState title="No reorder recommendations" description="Current stock levels do not require immediate import or replenishment action." className="h-40 md:col-span-3" /> : reorderRecommendations.map((recommendation) => (
+                                            <article key={recommendation.title} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-4">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <p className="text-sm font-semibold text-[#101828]">{recommendation.title}</p>
+                                                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${recommendation.status === 'out_of_stock' ? 'bg-[#fef3f2] text-[#b42318]' : 'bg-[#fffaeb] text-[#b54708]'}`}>{recommendation.status.replaceAll('_', ' ')}</span>
+                                                </div>
+                                                <p className="mt-3 text-xs leading-5 text-[#667085]">{recommendation.description}</p>
+                                            </article>
                                         ))}
                                     </div>
                                 </Panel>
@@ -504,29 +556,17 @@ export default function SalesCommodities({
                             <aside className="grid content-start gap-4">
                                 <Panel title="Live commodities desk" icon={ChartNoAxesCombined}>
                                     <div className="px-5 pb-5">
-                                        <EmptyState
-                                            title="Market feeds not connected"
-                                            description="Live commodity quotes, spreads, and hedge positions will appear here."
-                                            className="h-52"
-                                        />
+                                        {commoditySnapshots.length === 0 ? <EmptyState title="No commodity pricing data" description="Sales or contract pricing will appear here after transactions are recorded." className="h-52" /> : <div className="space-y-2">{commoditySnapshots.map((commodity) => <div key={commodity.name} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3"><div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold text-[#101828]">{commodity.name}</p><span className="text-[10px] text-[#667085]">{commodity.sales_count} sales</span></div><p className="mt-1 text-xs text-[#667085]">Avg sale ₱{Number(commodity.average_sale_price).toLocaleString()} · Contract ₱{Number(commodity.average_contract_price).toLocaleString()} / {commodity.unit}</p></div>)}</div>}
                                     </div>
                                 </Panel>
                                 <Panel title="Fleet & port schedule" icon={Truck}>
                                     <div className="px-5 pb-5">
-                                        <EmptyState
-                                            title="No active vessel or rail movements"
-                                            description="Arrival schedules, cargo status, and port events will render here."
-                                            className="h-52"
-                                        />
+                                        {shipments.length === 0 ? <EmptyState title="No shipment schedules" description="Shipment movements will appear after transport records are created." className="h-52" /> : <div className="space-y-2">{shipments.map((shipment) => <div key={shipment.reference} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3"><div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold text-[#101828]">{shipment.reference} · {shipment.transport_mode}</p><span className="text-[10px] font-semibold uppercase text-[#175cd3]">{shipment.status.replaceAll('_', ' ')}</span></div><p className="mt-1 text-xs text-[#667085]">{shipment.origin} → {shipment.destination}</p><p className="mt-1 text-[11px] text-[#98a2b3]">ETA {shipment.estimated_arrival ?? 'TBD'} · {Number(shipment.cargo_quantity).toLocaleString()} units</p></div>)}</div>}
                                     </div>
                                 </Panel>
                                 <Panel title="Letters of credit & trade compliance" icon={ShieldCheck}>
                                     <div className="px-5 pb-5">
-                                        <EmptyState
-                                            title="No compliance records available"
-                                            description="Letters of credit, documents, and counterparty checks will appear here."
-                                            className="h-44"
-                                        />
+                                        {complianceRecords.length === 0 ? <EmptyState title="No compliance records" description="Letters of credit and counterparty checks will appear after trade records are created." className="h-44" /> : <div className="space-y-2">{complianceRecords.map((record) => <div key={`${record.document_type}-${record.counterparty}`} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3"><div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold text-[#101828]">{record.document_type}</p><span className={`text-[10px] font-semibold uppercase ${record.status === 'requires_review' ? 'text-[#b42318]' : record.status === 'approved' ? 'text-[#067647]' : 'text-[#b54708]'}`}>{record.status.replaceAll('_', ' ')}</span></div><p className="mt-1 text-xs text-[#667085]">{record.counterparty} · Due {record.due_date ?? 'TBD'}</p></div>)}</div>}
                                     </div>
                                 </Panel>
                             </aside>

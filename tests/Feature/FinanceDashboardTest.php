@@ -16,7 +16,7 @@ function createFinanceFixture(): array
     ]);
     $zoneId = DB::table('erp_zones')->insertGetId([
         'region_id' => $regionId,
-        'zone_no' => 1,
+        'zone_number' => 1,
         'name' => 'Finance Zone',
     ]);
     $commodityId = DB::table('erp_commodities')->insertGetId([
@@ -39,18 +39,18 @@ function createFinanceFixture(): array
     ]);
     $quotaId = DB::table('erp_farmer_quotas')->insertGetId([
         'farmer_id' => $farmerId,
-        'cycle_id' => $cycleId,
+        'subsidy_cycle_id' => $cycleId,
         'commodity_id' => $commodityId,
-        'allocated_qty' => 10,
-        'disbursed_qty' => 2,
+        'allocated_quantity' => 10,
+        'disbursed_quantity' => 2,
     ]);
     DB::table('erp_trade_contracts')->insert([
         'contract_ref' => 'FIN-CONTRACT-001',
         'commodity_id' => $commodityId,
         'contract_type' => 'purchase',
         'status' => 'active',
-        'volume_mt' => 2.5,
-        'price_per_mt' => 100,
+        'volume_quantity' => 2.5,
+        'price_per_unit' => 100,
         'counterparty' => 'Finance Counterparty',
         'created_at' => $now,
         'updated_at' => $now,
@@ -94,8 +94,8 @@ test('finance staff can record an allocation-limited quota disbursement and audi
     $response->assertRedirect(route('finance-impact', absolute: false));
     $this->assertDatabaseHas('erp_farmer_quotas', [
         'id' => $fixture['quotaId'],
-        'allocated_qty' => 10,
-        'disbursed_qty' => 5.25,
+        'allocated_quantity' => 10,
+        'disbursed_quantity' => 5.25,
     ]);
     $this->assertDatabaseHas('erp_audit_events', [
         'user_id' => $financeUser->id,
@@ -118,7 +118,7 @@ test('quota disbursements reject quantities exceeding the remaining allocation w
 
     $this->assertDatabaseHas('erp_farmer_quotas', [
         'id' => $fixture['quotaId'],
-        'disbursed_qty' => 2,
+        'disbursed_quantity' => 2,
     ]);
     $this->assertDatabaseCount('erp_audit_events', 0);
 });
@@ -134,7 +134,7 @@ test('non-finance users cannot record quota disbursements', function () {
 
     $this->assertDatabaseHas('erp_farmer_quotas', [
         'id' => $fixture['quotaId'],
-        'disbursed_qty' => 2,
+        'disbursed_quantity' => 2,
     ]);
     $this->assertDatabaseCount('erp_audit_events', 0);
 });
@@ -148,7 +148,7 @@ test('guests must authenticate before recording quota disbursements', function (
 
     $this->assertDatabaseHas('erp_farmer_quotas', [
         'id' => $fixture['quotaId'],
-        'disbursed_qty' => 2,
+        'disbursed_quantity' => 2,
     ]);
     $this->assertDatabaseCount('erp_audit_events', 0);
 });

@@ -25,11 +25,11 @@ class StockLevelController extends Controller
 
             DB::table('erp_audit_events')->insert([
                 'user_id' => $request->user()->id,
-                'action' => 'created',
+                'action' => 'received',
                 'module' => 'inventory',
                 'target_type' => 'erp_stock_level',
                 'target_id' => (string) $stockId,
-                'payload' => json_encode(['batch_id' => $data['batch_id'], 'depot_id' => $data['depot_id']], JSON_THROW_ON_ERROR),
+                'payload' => json_encode(['batch_id' => $data['batch_id'], 'depot_id' => $data['depot_id'], 'quantity' => $data['on_hand_quantity']], JSON_THROW_ON_ERROR),
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
@@ -90,7 +90,7 @@ class StockLevelController extends Controller
      */
     private function validatedData(Request $request, ?int $stockLevel = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'depot_id' => ['required', 'integer', 'exists:erp_depots,id'],
             'batch_id' => [
                 'required',
@@ -101,12 +101,34 @@ class StockLevelController extends Controller
                     ->ignore($stockLevel),
             ],
             'commodity_id' => ['required', 'integer', 'exists:erp_commodities,id'],
-            'on_hand_qty' => ['required', 'numeric', 'min:0'],
-            'capacity_qty' => ['nullable', 'numeric', 'min:0'],
-            'reorder_point' => ['nullable', 'numeric', 'min:0'],
+            'on_hand_quantity' => ['required', 'numeric', 'min:0'],
+            'capacity_quantity' => ['nullable', 'numeric', 'min:0'],
+            'reorder_threshold' => ['nullable', 'numeric', 'min:0'],
+            'out_of_stock_threshold' => ['nullable', 'numeric', 'min:0', 'lte:reorder_threshold'],
             'runway_days' => ['nullable', 'integer', 'min:0'],
             'status' => ['nullable', Rule::in(['optimal', 'reorder_due', 'out_of_stock'])],
         ]);
+
+        $data['status'] ??= $this->statusFor(
+            (float) $data['on_hand_quantity'],
+            $data['reorder_threshold'] ?? null,
+            $data['out_of_stock_threshold'] ?? 0,
+        );
+
+        return $data;
+    }
+
+    private function statusFor(float $quantity, mixed $reorderPoint, mixed $outOfStockThreshold): string
+    {
+        if ($quantity <= (float) ($outOfStockThreshold ?? 0)) {
+            return 'out_of_stock';
+        }
+
+        if ($reorderPoint !== null && $quantity <= (float) $reorderPoint) {
+            return 'reorder_due';
+        }
+
+        return 'optimal';
     }
 
     private function ensureBatchMatchesCommodity(int $batchId, int $commodityId): void

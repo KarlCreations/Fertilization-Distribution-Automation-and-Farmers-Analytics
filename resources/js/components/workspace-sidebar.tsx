@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     ClipboardCheck,
     ClipboardList,
+    BarChart3,
     LayoutDashboard,
     LogOut,
     CalendarClock,
@@ -21,28 +22,33 @@ import WorkspaceFlash from '@/components/workspace-flash';
 import { type SharedData } from '@/types';
 
 export const workspaceLinks = [
-    { label: 'Overview', icon: LayoutDashboard, routeName: 'dashboard', roles: ['executive', 'admin', 'operations_director'] },
+    { label: 'Overview', icon: LayoutDashboard, routeName: 'dashboard', roles: ['executive', 'manager', 'admin', 'operations_director'] },
+    { label: 'Data analytics', icon: BarChart3, routeName: 'data-analytics', roles: ['executive', 'manager'] },
     { label: 'My inventory dashboard', icon: Package, routeName: 'inventory-dashboard', roles: ['inventory', 'inventory_staff'] },
     {
         label: 'Sales dashboard',
         icon: Truck,
         routeName: 'sales-dashboard',
-        roles: ['executive', 'admin', 'operations_director', 'sales', 'sales_staff'],
+        roles: ['executive', 'manager', 'admin', 'operations_director', 'sales', 'sales_staff'],
     },
-    { label: 'My finance dashboard', icon: WalletCards, routeName: 'finance-dashboard', roles: ['finance', 'finance_staff'] },
+    { label: 'Finance dashboard', icon: WalletCards, routeName: 'finance-dashboard', roles: ['executive', 'manager', 'admin', 'operations_director', 'finance', 'finance_staff'] },
     { label: 'My HR dashboard', icon: UsersRound, routeName: 'hr-dashboard', roles: ['hr', 'hr_employee'] },
     {
         label: 'HR & workforce',
         icon: UsersRound,
         routeName: 'hr-workforce',
-        roles: ['executive', 'admin', 'operations_director', 'hr', 'hr_employee'],
+        roles: ['executive', 'manager', 'admin', 'operations_director', 'hr', 'hr_employee'],
     },
     { label: 'Attendance & Leave', icon: CalendarClock, routeName: 'hr-attendance-leave', roles: ['hr', 'hr_employee'] },
+    { label: 'My Requests', icon: ClipboardList, routeName: 'employee-requests', roles: ['inventory', 'inventory_staff', 'sales', 'sales_staff', 'finance', 'finance_staff', 'hr', 'hr_employee', 'subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff'] },
     {
         label: 'Settings',
         icon: Settings,
         routeName: 'hr-settings',
         roles: [
+            'executive',
+            'admin',
+            'operations_director',
             'inventory',
             'inventory_staff',
             'sales',
@@ -91,7 +97,7 @@ export const workspaceLinks = [
         label: 'Field Activities',
         icon: ClipboardCheck,
         routeName: 'field-activities.index',
-        roles: ['subsidy', 'subsidy_staff'],
+        roles: ['subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff'],
     },
 
 
@@ -99,7 +105,7 @@ export const workspaceLinks = [
     {
         label: 'Operations Dashboard',
         icon: Truck,
-        routeName: 'farmer-management-dashboard',
+        routeName: 'field-operations-dashboard',
         roles: ['field_operations', 'field_operations_staff'],
     },
 
@@ -110,6 +116,7 @@ export const workspaceLinks = [
         routeName: 'inventory-warehouses',
         roles: [
             'executive',
+            'manager',
             'admin',
             'operations_director',
             'inventory',
@@ -119,11 +126,12 @@ export const workspaceLinks = [
 
     // SALES
     {
-        label: 'Trade Hub',
+        label: 'Sales & Commodities',
         icon: Truck,
         routeName: 'sales-commodities',
         roles: [
             'executive',
+            'manager',
             'admin',
             'operations_director',
             'sales',
@@ -138,6 +146,7 @@ export const workspaceLinks = [
         routeName: 'finance-impact',
         roles: [
             'executive',
+            'manager',
             'admin',
             'operations_director',
             'finance',
@@ -150,22 +159,26 @@ export const workspaceLinks = [
         label: 'System Administration',
         icon: UserCog,
         routeName: 'system-admin',
-        roles: ['executive', 'admin', 'operations_director'],
+        roles: ['admin', 'operations_director'],
     },
     {
         label: 'System Settings',
         icon: Settings,
         routeName: 'system-settings',
-        roles: ['executive', 'admin', 'operations_director'],
+        roles: ['manager', 'admin', 'operations_director'],
     },
 
 ];
 
 export default function WorkspaceSidebar() {
     const { auth } = usePage<SharedData>().props;
-    const visibleLinks = workspaceLinks.filter(({ roles }) => roles.includes(String(auth.user.role)));
-    const settingsLinks = visibleLinks.filter(({ routeName }) => ['hr-settings', 'system-settings'].includes(routeName));
-    const primaryLinks = visibleLinks.filter(({ routeName }) => !['hr-settings', 'system-settings'].includes(routeName));
+    const role = String(auth.user.role);
+    const visibleLinks = workspaceLinks.filter(({ roles }) => roles.includes(role));
+    const orderedLinks = ['field_operations', 'field_operations_staff'].includes(role)
+        ? visibleLinks.sort(({ routeName: firstRoute }, { routeName: secondRoute }) => (firstRoute === 'field-operations-dashboard' ? -1 : secondRoute === 'field-operations-dashboard' ? 1 : 0))
+        : visibleLinks;
+    const settingsLinks = orderedLinks.filter(({ routeName }) => ['employee-requests', 'profile.edit', 'hr-settings', 'system-settings'].includes(routeName));
+    const primaryLinks = orderedLinks.filter(({ routeName }) => !['employee-requests', 'profile.edit', 'hr-settings', 'system-settings'].includes(routeName));
 
     return (
         <>
@@ -217,6 +230,7 @@ export default function WorkspaceSidebar() {
                     </Link>
                 </div>
             </aside>
+            <WorkspaceMobileNavigation />
             <WorkspaceFlash />
         </>
     );
@@ -225,9 +239,13 @@ export default function WorkspaceSidebar() {
 export function WorkspaceMobileNavigation() {
     const { auth } = usePage<SharedData>().props;
     const [isOpen, setIsOpen] = useState(false);
-    const visibleLinks = workspaceLinks.filter(({ roles }) => roles.includes(String(auth.user.role)));
-    const settingsLinks = visibleLinks.filter(({ routeName }) => ['hr-settings', 'system-settings'].includes(routeName));
-    const primaryLinks = visibleLinks.filter(({ routeName }) => !['hr-settings', 'system-settings'].includes(routeName));
+    const role = String(auth.user.role);
+    const visibleLinks = workspaceLinks.filter(({ roles }) => roles.includes(role));
+    const orderedLinks = ['field_operations', 'field_operations_staff'].includes(role)
+        ? visibleLinks.sort(({ routeName: firstRoute }, { routeName: secondRoute }) => (firstRoute === 'field-operations-dashboard' ? -1 : secondRoute === 'field-operations-dashboard' ? 1 : 0))
+        : visibleLinks;
+    const settingsLinks = orderedLinks.filter(({ routeName }) => ['employee-requests', 'profile.edit', 'hr-settings', 'system-settings'].includes(routeName));
+    const primaryLinks = orderedLinks.filter(({ routeName }) => !['employee-requests', 'profile.edit', 'hr-settings', 'system-settings'].includes(routeName));
 
     return (
         <>

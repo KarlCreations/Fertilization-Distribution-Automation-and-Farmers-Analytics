@@ -1,5 +1,5 @@
-import { Head, usePage, usePoll } from '@inertiajs/react';
-import { Boxes, ChartNoAxesCombined, ClipboardList, Factory, Leaf, Package, Search, Truck, UsersRound, WalletCards } from 'lucide-react';
+import { Head, Link, usePage, usePoll } from '@inertiajs/react';
+import { AlertTriangle, Boxes, ChartNoAxesCombined, ClipboardList, Factory, Leaf, MapPinned, Package, Search, Truck, UserCheck, UsersRound, WalletCards } from 'lucide-react';
 import { useState } from 'react';
 
 import WorkspaceHelpButton from '@/components/workspace-help-button';
@@ -61,32 +61,64 @@ function Panel({
     );
 }
 
+function PowerBiVisualContainer({ title, visualType, description, className = '' }: { title: string; visualType: string; description: string; className?: string }) {
+    return (
+        <section className={`rounded-lg border border-dashed border-[#b2ddff] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${className}`}>
+            <div className="flex items-start justify-between gap-3">
+                <div>
+                    <p className="text-sm font-semibold text-[#101828]">{title}</p>
+                    <p className="mt-1 text-xs text-[#667085]">{description}</p>
+                </div>
+                <span className="shrink-0 rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{visualType}</span>
+            </div>
+            <div className="mt-4 flex min-h-32 items-center justify-center rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] px-4 text-center">
+                <div>
+                    <ChartNoAxesCombined className="mx-auto size-6 text-[#84adff]" />
+                    <p className="mt-2 text-xs font-medium text-[#475467]">Power BI visual container</p>
+                    <p className="mt-1 text-[11px] text-[#98a2b3]">Connect the overall dashboard report to render this visual.</p>
+                </div>
+            </div>
+        </section>
+    );
+}
+
 type QuotaLedgerEntry = {
     id: number;
     farmer_name: string;
     commodity_name: string;
     cycle_name: string;
-    allocated_qty: number;
-    disbursed_qty: number;
+    allocated_quantity: number;
+    disbursed_quantity: number;
 };
 
-type InventorySummary = { name: string; on_hand_qty: number | string; capacity_qty: number | string | null; runway_days: number | null };
-type ZoneFulfillment = { zone_name: string; allocated_qty: number | string; disbursed_qty: number | string };
+type InventorySummary = { name: string; on_hand_quantity: number | string; capacity_quantity: number | string | null; runway_days: number | null };
+type ZoneFulfillment = { zone_name: string; allocated_quantity: number | string; disbursed_quantity: number | string };
+type OperationsAlert = { title: string; detail: string; tone: 'critical' | 'warning' };
+type OperationsAvailability = { label: string; value: number; detail: string };
 
 export default function Dashboard({
     overviewMetrics,
     quotaLedger,
     inventorySummary,
     zoneFulfillment,
+    operationsAlerts,
+    operationsAvailability,
 }: {
     overviewMetrics: Record<string, number>;
     quotaLedger: QuotaLedgerEntry[];
     inventorySummary: InventorySummary[];
     zoneFulfillment: ZoneFulfillment[];
+    operationsAlerts: OperationsAlert[];
+    operationsAvailability: OperationsAvailability[];
 }) {
     const { auth } = usePage<SharedData>().props;
     const [workspaceSearch, setWorkspaceSearch] = useState('');
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
+    const managerActions = [
+        { label: 'Manage inventory', href: route('inventory-warehouses') },
+        { label: 'Review farmer quotas', href: route('farmer-management-dashboard') },
+        { label: 'Open field activities', href: route('field-activities.index') },
+    ];
     const searchTerm = workspaceSearch.trim().toLowerCase();
     const filteredQuotaLedger = quotaLedger.filter((entry) =>
         `${entry.farmer_name} ${entry.commodity_name} ${entry.cycle_name}`.toLowerCase().includes(searchTerm),
@@ -178,6 +210,53 @@ export default function Dashboard({
                                 </article>
                             ))}
                         </section>
+                        <section className="mt-4" aria-label="Power BI visualization plan">
+                            <div className="mb-3 flex items-center justify-between gap-3">
+                                <div>
+                                    <h2 className="text-sm font-semibold text-[#101828]">Power BI visualization containers</h2>
+                                    <p className="mt-1 text-xs text-[#667085]">Reserved visual areas for the connected executive overview report.</p>
+                                </div>
+                                <span className="rounded-full bg-[#f2f4f7] px-2.5 py-1 text-[10px] font-medium text-[#667085]">Planned visuals</span>
+                            </div>
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <PowerBiVisualContainer title="Operational performance" visualType="Line chart" description="Monthly distribution activity, sales revenue, and operating trend." />
+                                <PowerBiVisualContainer title="Inventory and fulfillment" visualType="Clustered bar chart" description="Stock on hand, reorder alerts, and quota fulfillment by depot." />
+                                <PowerBiVisualContainer title="Regional coverage" visualType="Map / heatmap" description="Farmer, zone, field activity, and distribution coverage." />
+                                <PowerBiVisualContainer title="Executive KPI summary" visualType="KPI cards" description="Revenue, expenses, workforce exceptions, and subsidy utilization." />
+                            </div>
+                        </section>
+                        {auth.user.role === 'manager' && (
+                            <Panel title="Manager actions" icon={MapPinned} className="mt-4">
+                                <div className="mt-4 flex flex-wrap gap-2">
+                                    {managerActions.map((action) => (
+                                        <Link
+                                            key={action.label}
+                                            href={action.href}
+                                            className="rounded-md border border-[#d0d5dd] bg-white px-3 py-2 text-xs font-semibold text-[#344054] hover:border-[#175cd3] hover:text-[#175cd3]"
+                                        >
+                                            {action.label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            </Panel>
+                        )}
+                        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+                            <Panel title="Critical operational alerts" icon={AlertTriangle}>
+                                <div className="mt-4 grid gap-3">
+                                    {operationsAlerts.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-sm text-[#667085]">No critical alerts at this time.</p> : operationsAlerts.map((alert, index) => (
+                                        <div key={`${alert.title}-${index}`} className={`rounded-md border p-3 ${alert.tone === 'critical' ? 'border-[#fecdca] bg-[#fff5f4]' : 'border-[#fedf89] bg-[#fffaeb]'}`}>
+                                            <p className="text-sm font-semibold text-[#344054]">{alert.title}</p>
+                                            <p className="mt-1 text-xs text-[#667085]">{alert.detail}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </Panel>
+                            <Panel title="Operational availability" icon={UserCheck}>
+                                <div className="mt-4 grid gap-3">
+                                    {operationsAvailability.map((item) => <div key={item.label} className="flex items-center justify-between gap-3 rounded-md bg-[#f9fafb] p-3"><div><p className="text-xs font-semibold text-[#344054]">{item.label}</p><p className="mt-1 text-[11px] text-[#667085]">{item.detail}</p></div><span className="text-lg font-semibold text-[#101828]">{item.value.toLocaleString()}</span></div>)}
+                                </div>
+                            </Panel>
+                        </div>
                         <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
                             <Panel title="Quota utilization by farmer" icon={ChartNoAxesCombined} className="min-h-[380px]">
                                 <p className="mt-2 text-xs text-[#667085]">Disbursement progress calculated from current SQLite quota records.</p>
@@ -188,8 +267,8 @@ export default function Dashboard({
                                         </p>
                                     ) : (
                                         filteredQuotaLedger.slice(0, 6).map((entry) => {
-                                            const allocated = Number(entry.allocated_qty);
-                                            const disbursed = Number(entry.disbursed_qty);
+                                            const allocated = Number(entry.allocated_quantity);
+                                            const disbursed = Number(entry.disbursed_quantity);
                                             const percent = allocated > 0 ? Math.min((disbursed / allocated) * 100, 100) : 0;
 
                                             return (
@@ -220,8 +299,8 @@ export default function Dashboard({
                                             </p>
                                         ) : (
                                             filteredInventorySummary.map((item) => {
-                                                const quantity = Number(item.on_hand_qty);
-                                                const capacity = Number(item.capacity_qty ?? 0);
+                                                const quantity = Number(item.on_hand_quantity);
+                                                const capacity = Number(item.capacity_quantity ?? 0);
                                                 const percent = capacity > 0 ? Math.min((quantity / capacity) * 100, 100) : 0;
 
                                                 return (
@@ -250,8 +329,8 @@ export default function Dashboard({
                                             </p>
                                         ) : (
                                             filteredZoneFulfillment.map((zone) => {
-                                                const allocated = Number(zone.allocated_qty);
-                                                const disbursed = Number(zone.disbursed_qty);
+                                                const allocated = Number(zone.allocated_quantity);
+                                                const disbursed = Number(zone.disbursed_quantity);
                                                 const percent = allocated > 0 ? Math.min((disbursed / allocated) * 100, 100) : 0;
 
                                                 return (
@@ -311,7 +390,7 @@ export default function Dashboard({
                                             </tr>
                                         ) : (
                                             filteredQuotaLedger.map((entry) => {
-                                                const balance = Number(entry.allocated_qty) - Number(entry.disbursed_qty);
+                                                const balance = Number(entry.allocated_quantity) - Number(entry.disbursed_quantity);
                                                 const isComplete = balance <= 0;
 
                                                 return (
@@ -321,9 +400,9 @@ export default function Dashboard({
                                                             <p className="font-medium text-[#344054]">{entry.commodity_name}</p>
                                                             <p className="mt-1 text-[#98a2b3]">{entry.cycle_name}</p>
                                                         </td>
-                                                        <td className="px-5 py-4">{Number(entry.allocated_qty).toLocaleString()} MT</td>
+                                                        <td className="px-5 py-4">{Number(entry.allocated_quantity).toLocaleString()} MT</td>
                                                         <td className="px-5 py-4 text-[#175cd3]">
-                                                            {Number(entry.disbursed_qty).toLocaleString()} MT
+                                                            {Number(entry.disbursed_quantity).toLocaleString()} MT
                                                         </td>
                                                         <td className="px-5 py-4">
                                                             <p className="font-medium text-[#344054]">
@@ -341,6 +420,30 @@ export default function Dashboard({
                                         )}
                                     </tbody>
                                 </table>
+                            </div>
+                        </Panel>
+
+                        <Panel title="Executive data management" icon={ClipboardList} className="mt-4">
+                            <p className="mt-2 text-xs text-[#667085]">
+                                Create, update, and remove operational records using the existing role-protected management workspaces.
+                            </p>
+                            <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                                {[
+                                    { href: route('farmer-registry'), label: 'Farmers & quotas', description: 'Manage farmer profiles and subsidy allocations.' },
+                                    { href: route('sales-commodities'), label: 'Fertilizers & commodities', description: 'Manage fertilizer products and trade data.' },
+                                    { href: route('inventory-warehouses'), label: 'Inventory & warehouses', description: 'Manage stock levels, batches, and transfers.' },
+                                    { href: route('system-admin'), label: 'Users & access', description: 'Manage users, roles, and system access.' },
+                                ].map((action) => (
+                                    <Link
+                                        key={action.href}
+                                        href={action.href}
+                                        className="rounded-md border border-[#d0d5dd] bg-white p-4 transition hover:border-[#175cd3] hover:bg-[#f9fbff]"
+                                    >
+                                        <p className="text-sm font-semibold text-[#175cd3]">{action.label}</p>
+                                        <p className="mt-1 text-xs leading-5 text-[#667085]">{action.description}</p>
+                                        <span className="mt-3 inline-block text-xs font-semibold text-[#344054]">Open workspace →</span>
+                                    </Link>
+                                ))}
                             </div>
                         </Panel>
                     </main>

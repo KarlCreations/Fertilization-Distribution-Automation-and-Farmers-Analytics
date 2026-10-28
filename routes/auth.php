@@ -14,6 +14,8 @@ Route::get('login', [AuthenticatedSessionController::class, 'create'])
     ->name('login');
 
 Route::middleware('guest')->group(function () {
+    Route::get('farmer/register', [RegisteredUserController::class, 'createFarmer'])->name('farmer-register');
+    Route::post('farmer/register', [RegisteredUserController::class, 'storeFarmer'])->name('farmer-register.store');
     Route::get('register', [RegisteredUserController::class, 'create'])
         ->name('register');
 
