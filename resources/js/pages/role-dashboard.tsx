@@ -524,7 +524,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
     const [showActionModal, setShowActionModal] = useState(false);
     const [fieldOperationsPage, setFieldOperationsPage] = useState(1);
     const fieldOperationsPageSize = 10;
-    const fieldOperations = dashboardData.fieldOperations ?? [];
+    const fieldOperations = dashboardData?.fieldOperations ?? [];
     const fieldOperationsPageCount = Math.max(1, Math.ceil(fieldOperations.length / fieldOperationsPageSize));
     const {
         data: actionData,

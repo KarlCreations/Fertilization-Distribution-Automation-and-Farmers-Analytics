@@ -15,12 +15,15 @@ import {
     ReceiptText,
     RefreshCw,
     Search,
+    Settings,
     ShieldCheck,
     SlidersHorizontal,
     Sprout,
     Truck,
+    UsersRound,
     WalletCards,
     Warehouse,
+    LogOut,
 } from 'lucide-react';
 
 import WorkspaceNotifications from '@/components/workspace-notifications';

@@ -1,19 +1,25 @@
-import { Head, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import {
     ClipboardList,
     Download,
     Fingerprint,
     KeyRound,
     Leaf,
+    LayoutDashboard,
+    LogOut,
     MapPinned,
     Network,
     Plus,
     Search,
+    Settings,
     ShieldCheck,
     SlidersHorizontal,
     UserCog,
     UsersRound,
     Vault,
+    Sprout,
+    WalletCards,
+    Warehouse,
 } from 'lucide-react';
 import { useState } from 'react';
 

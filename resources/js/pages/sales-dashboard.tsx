@@ -78,6 +78,7 @@ interface PaginatedSales {
     last_page: number;
     from: number | null;
     to: number | null;
+    total: number;
     total_amount: number;
     links: PaginationLink[];
 }
