@@ -1,7 +1,6 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     AlertCircle,
-    BarChart3,
     CheckCircle2,
     ChevronDown,
     ChevronLeft,
@@ -27,6 +26,7 @@ import {
 import { FormEvent, useEffect, useRef, useState } from 'react';
 
 import InputError from '@/components/input-error';
+import DashboardChart from '@/components/dashboard-chart';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -233,47 +233,9 @@ function MetricCard({ label, value, help, icon: Icon, tone }: { label: string; v
     );
 }
 
-function ChartCard({ title, description, data, currency = true }: { title: string; description: string; data: ChartPoint[]; currency?: boolean }) {
-    const maximum = Math.max(...data.map((point) => Number(point.value)), 1);
-
-    return (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-start justify-between gap-3">
-                <div>
-                    <h2 className="text-sm font-semibold text-slate-950">{title}</h2>
-                    <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p>
-                </div>
-                <BarChart3 className="size-5 text-blue-700" aria-hidden="true" />
-            </div>
-            {data.length === 0 ? (
-                <div className="mt-5 flex h-44 flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-5 text-center">
-                    <BarChart3 className="size-6 text-slate-400" />
-                    <p className="mt-2 text-sm font-medium text-slate-700">No sales to chart yet</p>
-                    <p className="mt-1 text-xs text-slate-500">Record a sale or broaden the filters to see this view.</p>
-                </div>
-            ) : (
-                <div className="mt-5 space-y-3" role="img" aria-label={`${title}: ${data.map((point) => `${point.label} ${currency ? formatCurrency(point.value) : formatNumber(point.value)}`).join(', ')}`}>
-                    {data.map((point) => (
-                        <div key={point.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                            <div className="min-w-0">
-                                <div className="mb-1 flex justify-between gap-2 text-xs">
-                                    <span className="truncate font-medium text-slate-700">{point.label}</span>
-                                    <span className="shrink-0 text-slate-500">{currency ? formatCurrency(point.value) : formatNumber(point.value)}</span>
-                                </div>
-                                <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                                    <div className="h-full rounded-full bg-blue-600" style={{ width: `${Math.max((Number(point.value) / maximum) * 100, 3)}%` }} />
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            )}
-        </section>
-    );
-}
-
 function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean; onOpenChange: (open: boolean) => void; sale: Sale | null; options: DashboardProps['options'] }) {
     const form = useForm<SaleForm>(emptySaleForm());
+    const { clearErrors, setData } = form;
     const editing = sale !== null;
     const total = Number(form.data.quantity || 0) * Number(form.data.price_per_unit || 0);
     const currentSaleQuantity = editing && Number(sale.commodity_id) === Number(form.data.commodity_id) && Number(sale.depot_id) === Number(form.data.depot_id) ? Number(sale.quantity) : 0;
@@ -301,8 +263,8 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
 
     useEffect(() => {
         if (open) {
-            form.clearErrors();
-            form.setData(sale
+            clearErrors();
+            setData(sale
                 ? {
                     sale_date: sale.sale_date,
                     farmer_id: String(sale.farmer_id),
@@ -318,7 +280,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                 }
                 : emptySaleForm());
         }
-    }, [open, sale]);
+    }, [clearErrors, open, sale, setData]);
 
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -631,10 +593,10 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                         </section>}
 
                         {permissions.canViewOverall && <section className="no-print mt-6 grid gap-4 xl:grid-cols-2">
-                            <ChartCard title="Sales over time" description="Daily sales value for the selected period." data={charts.salesOverTime} />
-                            <ChartCard title="Sales by sugar product" description="Highest-value sugar products." data={charts.byFertilizer} />
-                            <ChartCard title="Top farmers" description="Farmers with the highest recorded sales value." data={charts.topFarmers} />
-                            <ChartCard title="Sales by area" description="Sales value grouped by sales area." data={charts.byArea} />
+                            <DashboardChart title="Sales over time" description="Daily recorded sales value for the selected filters." type="line" data={charts.salesOverTime.map((point) => ({ label: point.label, values: [Number(point.value)] }))} series={[{ label: 'Sales value' }]} unit="PHP" emptyMessage="No sales match these filters. Broaden the filters or record a sale." />
+                            <DashboardChart title="Sales by sugar product" description="Highest-value sugar products for the selected filters." type="donut" data={charts.byFertilizer.map((point) => ({ label: point.label, values: [Number(point.value)] }))} series={[{ label: 'Sales value' }]} unit="PHP" emptyMessage="No product sales match these filters." />
+                            <DashboardChart title="Top farmers" description="Farmers with the highest recorded sales value for the selected filters." data={charts.topFarmers.map((point) => ({ label: point.label, values: [Number(point.value)] }))} series={[{ label: 'Sales value' }]} unit="PHP" emptyMessage="No farmer sales match these filters." />
+                            <DashboardChart title="Sales by area" description="Recorded sales value by area for the selected filters." data={charts.byArea.map((point) => ({ label: point.label, values: [Number(point.value)] }))} series={[{ label: 'Sales value' }]} unit="PHP" emptyMessage="No area sales match these filters." />
                         </section>}
 
                         <section className="no-print mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Sales filters">

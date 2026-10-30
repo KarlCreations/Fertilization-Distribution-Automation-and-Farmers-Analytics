@@ -2,6 +2,7 @@ import { Head, Link, usePage, usePoll } from '@inertiajs/react';
 import { AlertTriangle, Boxes, ChartNoAxesCombined, ClipboardList, Factory, Leaf, MapPinned, Package, Search, Truck, UserCheck, UsersRound, WalletCards } from 'lucide-react';
 import { useState } from 'react';
 
+import DashboardChart from '@/components/dashboard-chart';
 import WorkspaceHelpButton from '@/components/workspace-help-button';
 import WorkspaceNotifications from '@/components/workspace-notifications';
 import WorkspaceSidebar, { WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
@@ -57,27 +58,6 @@ function Panel({
                 {title}
             </div>
             {children}
-        </section>
-    );
-}
-
-function PowerBiVisualContainer({ title, visualType, description, className = '' }: { title: string; visualType: string; description: string; className?: string }) {
-    return (
-        <section className={`rounded-lg border border-dashed border-[#b2ddff] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${className}`}>
-            <div className="flex items-start justify-between gap-3">
-                <div>
-                    <p className="text-sm font-semibold text-[#101828]">{title}</p>
-                    <p className="mt-1 text-xs text-[#667085]">{description}</p>
-                </div>
-                <span className="shrink-0 rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{visualType}</span>
-            </div>
-            <div className="mt-4 flex min-h-32 items-center justify-center rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] px-4 text-center">
-                <div>
-                    <ChartNoAxesCombined className="mx-auto size-6 text-[#84adff]" />
-                    <p className="mt-2 text-xs font-medium text-[#475467]">Power BI visual container</p>
-                    <p className="mt-1 text-[11px] text-[#98a2b3]">Connect the overall dashboard report to render this visual.</p>
-                </div>
-            </div>
         </section>
     );
 }
@@ -210,20 +190,38 @@ export default function Dashboard({
                                 </article>
                             ))}
                         </section>
-                        <section className="mt-4" aria-label="Power BI visualization plan">
-                            <div className="mb-3 flex items-center justify-between gap-3">
-                                <div>
-                                    <h2 className="text-sm font-semibold text-[#101828]">Power BI visualization containers</h2>
-                                    <p className="mt-1 text-xs text-[#667085]">Reserved visual areas for the connected executive overview report.</p>
-                                </div>
-                                <span className="rounded-full bg-[#f2f4f7] px-2.5 py-1 text-[10px] font-medium text-[#667085]">Planned visuals</span>
-                            </div>
-                            <div className="grid gap-4 md:grid-cols-2">
-                                <PowerBiVisualContainer title="Operational performance" visualType="Line chart" description="Monthly distribution activity, sales revenue, and operating trend." />
-                                <PowerBiVisualContainer title="Inventory and fulfillment" visualType="Clustered bar chart" description="Stock on hand, reorder alerts, and quota fulfillment by depot." />
-                                <PowerBiVisualContainer title="Regional coverage" visualType="Map / heatmap" description="Farmer, zone, field activity, and distribution coverage." />
-                                <PowerBiVisualContainer title="Executive KPI summary" visualType="KPI cards" description="Revenue, expenses, workforce exceptions, and subsidy utilization." />
-                            </div>
+                        <section className="mt-4 grid gap-4 xl:grid-cols-2" aria-label="Operational charts">
+                            <DashboardChart
+                                title="Inventory on hand"
+                                description="Stock quantities from the current inventory summary."
+                                unit="MT"
+                                series={[{ label: 'On hand' }]}
+                                data={filteredInventorySummary.map((item) => ({ label: item.name, values: [Number(item.on_hand_quantity)] }))}
+                            />
+                            <DashboardChart
+                                title="Allocation and fulfillment by zone"
+                                description="Allocated and disbursed quantities for the zones shown in this overview."
+                                unit="MT"
+                                series={[{ label: 'Allocated' }, { label: 'Disbursed' }]}
+                                data={filteredZoneFulfillment.map((zone) => ({ label: zone.zone_name, values: [Number(zone.allocated_quantity), Number(zone.disbursed_quantity)] }))}
+                            />
+                            <DashboardChart
+                                title="Quota fulfillment"
+                                description={`Distribution across the ${filteredQuotaLedger.length} quota records in the current ledger view.`}
+                                type="donut"
+                                unit="MT"
+                                series={[{ label: 'Quantity' }]}
+                                data={filteredQuotaLedger.length ? [
+                                    { label: 'Disbursed', values: [filteredQuotaLedger.reduce((sum, quota) => sum + Number(quota.disbursed_quantity), 0)] },
+                                    { label: 'Remaining', values: [filteredQuotaLedger.reduce((sum, quota) => sum + Math.max(0, Number(quota.allocated_quantity) - Number(quota.disbursed_quantity)), 0)] },
+                                ] : []}
+                            />
+                            <DashboardChart
+                                title="Operational availability"
+                                description="Current counts of available operational resources."
+                                series={[{ label: 'Count' }]}
+                                data={operationsAvailability.map((item) => ({ label: item.label, values: [Number(item.value)] }))}
+                            />
                         </section>
                         {auth.user.role === 'manager' && (
                             <Panel title="Manager actions" icon={MapPinned} className="mt-4">

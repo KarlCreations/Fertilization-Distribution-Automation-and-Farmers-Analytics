@@ -1,17 +1,17 @@
 # Graph Report - Fertilization-Distribution-Automation-and-Farmers-Analytics-merge-all  (2026-10-28)
 
 ## Corpus Check
-- 283 files · ~128,347 words
+- 288 files · ~133,348 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 25 file(s) not represented in the graph (top: (none) 19, .toml 1, .example 1)
 
 ## Summary
-- 1970 nodes · 4060 edges · 160 communities (90 shown, 70 thin omitted)
+- 2023 nodes · 4180 edges · 162 communities (90 shown, 72 thin omitted)
 - Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 25 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `a9002740`
+- Built from commit: `468830c4`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -23,22 +23,20 @@
 - Illuminate\Http\RedirectResponse
 - WorkspacePersistenceTest.php
 - dependencies
-- hr-workforce.tsx
+- lucide-react
 - Illuminate\Validation\Rule
-- Illuminate\Database\Seeder
+- FinanceExpenseSeeder.php
 - web.php
-- WorkspaceHeader
+- sales-commodities.tsx
 - FarmerQuotaController.php
-- WorkspaceDashboardData.php
 - package.json
 - Controller
-- sidebar.tsx
-- Inertia\Response
+- SalesDashboardController.php
 - AGENTS.md
 - Sale
 - sales-dashboard.tsx
-- breadcrumbs.tsx
-- Inertia\Inertia
+- farmer-dashboard.tsx
+- AuthenticatedSessionController.php
 - bootstrap/app.php
 - User
 - Cloud CLI
@@ -49,16 +47,16 @@
 - Illuminate\Database\Schema\Blueprint
 - @inertiajs/react
 - compilerOptions
-- SalesDashboardController.php
+- dashboard.tsx
 - HrProfileTest.php
 - cn
-- field-activities.tsx
-- sheet.tsx
+- inventory-warehouses.tsx
+- finance-impact.tsx
 - Inertia React Development
 - FinanceSettingsTest.php
 - Detection Checklist
 - BreadcrumbItem
-- Sale.php
+- Sale
 - 2026_10_13_182042_add_avatar_to_users_table.php
 - app.tsx
 - Illuminate\Support\Str
@@ -68,7 +66,7 @@
 - system-admin.tsx
 - SalesDashboardTest.php
 - Security Best Practices
-- use-appearance.tsx
+- app-sidebar-header.tsx
 - FinanceDashboardTest.php
 - 0001_01_01_000001_create_cache_table.php
 - Process
@@ -81,7 +79,7 @@
 - 2026_10_06_180000_create_hr_operations_tables.php
 - 2026_10_07_190000_create_attendance_and_leave_tables.php
 - HrAuthTest.php
-- HrAnalyticsDatasetSeeder
+- HrAnalyticsDatasetSeeder.php
 - 2026_10_02_023250_add_role_to_users_table.php
 - 2026_10_06_102534_add_profile_photo_to_users_table.php
 - 2026_10_06_123527_create_sales_tables.php
@@ -90,11 +88,11 @@
 - 2026_10_13_181238_add_finance_notification_preferences_to_users_table.php
 - WorkspaceDashboardData
 - optionalDependencies
-- 2026_10_26_114137_rename_ambiguous_erp_columns.php
+- Illuminate\Support\Facades\Schema
 - TradeContractController.php
 - Architecture Best Practices
 - 2026_10_19_090220_add_offering_fields_to_erp_subsidy_cycles_table.php
-- EmployeeSampleDataSeeder.php
+- Illuminate\Database\Seeder
 - Tailwind CSS Development
 - Advanced Query Best Practices
 - Events and Notifications Best Practices
@@ -105,7 +103,8 @@
 - Database Performance Best Practices
 - Eloquent Best Practices
 - 2026_10_20_210254_add_address_fields_to_erp_farmers_table.php
-- eslint.config.js
+- field-activities.tsx
+- PowerBiService.php
 - Blade and View Best Practices
 - Error Handling Best Practices
 - Naming and Structure
@@ -128,79 +127,81 @@
 - Routing and Controller Best Practices
 - Factories and Test Data
 - Testing Best Practices
-- ui/icon.tsx
+- SystemAccessController.php
 - copilot-instructions.md
-- inventory-warehouses.tsx
+- Illuminate\Support\Facades\DB
 - 2026_10_26_025222_add_is_active_to_erp_commodities_table.php
 - CommodityController.php
 - Illuminate\Database\Migrations\Migration
 - system-settings.tsx
-- StockMovementController.php
+- Illuminate\Validation\ValidationException
 - NewFertilizerSampleDataSeeder.php
 - api.php
 - Illuminate\Http\Request
-- PowerBiService.php
+- {closure#2}
 - FinanceDashboardData
-- finance-impact.tsx
+- EmployeeController.php
 - DevelopmentQuickAccessSeeder
 - 2026_10_27_161711_add_status_to_erp_farmer_quotas.php
-- Illuminate\Http\RedirectResponse
-- EmployeeController.php
-- Illuminate\Support\Facades\Schema
+- Illuminate\Validation\Rule
+- 0001_01_01_000002_create_jobs_table.php
+- 2026_10_20_205435_create_erp_expenses_table.php
 - 2026_10_26_181936_create_trade_operations_tables.php
-- 2026_10_26_061505_create_field_activity_edit_requests_table.php
+- 2026_10_28_150000_add_farmer_role_and_link_to_users.php
+- 2026_10_28_170000_add_delivery_tracking_to_disbursement_records.php
 - 2026_10_27_123416_consolidate_depots_and_service_zones.php
-- AttendanceAndLeaveSeeder.php
 - FinanceSummaryCommand.php
-- DatabaseSeeder.php
-- ErpSampleDataSeeder
-- SyntheticDatasetSeeder
+- power-bi-report.tsx
+- AttendanceAndLeaveSeeder.php
+- ui/icon.tsx
+- placeholder-pattern.tsx
 - @radix-ui/react-collapsible
+- {closure#6}
 
 ## God Nodes (most connected - your core abstractions)
 1. `cn()` - 118 edges
-2. `react` - 65 edges
+2. `react` - 67 edges
 3. `User` - 56 edges
-4. `@inertiajs/react` - 53 edges
-5. `lucide-react` - 53 edges
+4. `lucide-react` - 56 edges
+5. `@inertiajs/react` - 55 edges
 6. `WorkspaceHeader()` - 44 edges
-7. `WorkspaceSidebar()` - 43 edges
+7. `WorkspaceSidebar()` - 44 edges
 8. `Button` - 40 edges
 9. `Controller` - 39 edges
 10. `HrController` - 31 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `{closure#17}()` --references--> `FinanceDashboardData`  [EXTRACTED]
+- `{closure#25}()` --references--> `FinanceDashboardData`  [EXTRACTED]
   routes/web.php → app/Services/FinanceDashboardData.php
-- `{closure#31}()` --references--> `FinanceDashboardData`  [EXTRACTED]
+- `{closure#41}()` --references--> `FinanceDashboardData`  [EXTRACTED]
   routes/web.php → app/Services/FinanceDashboardData.php
-- `{closure#2}()` --references--> `PowerBiService`  [EXTRACTED]
+- `{closure#9}()` --references--> `PowerBiService`  [EXTRACTED]
   routes/web.php → app/Services/PowerBiService.php
-- `{closure#11}()` --references--> `WorkspaceDashboardData`  [EXTRACTED]
+- `{closure#18}()` --references--> `WorkspaceDashboardData`  [EXTRACTED]
   routes/web.php → app/Services/WorkspaceDashboardData.php
-- `{closure#12}()` --references--> `WorkspaceDashboardData`  [EXTRACTED]
+- `{closure#20}()` --references--> `WorkspaceDashboardData`  [EXTRACTED]
   routes/web.php → app/Services/WorkspaceDashboardData.php
 
 ## Import Cycles
 - None detected.
 
-## Communities (160 total, 70 thin omitted)
+## Communities (162 total, 72 thin omitted)
 
 ### Community 0 - "react"
-Cohesion: 0.05
-Nodes (86): class-variance-authority, @headlessui/react, @radix-ui/react-toggle, @radix-ui/react-toggle-group, react, AppearanceToggleTab(), DeleteUser(), Heading() (+78 more)
+Cohesion: 0.15
+Nodes (36): @headlessui/react, react, DeleteUser(), HeadingSmall(), InputError(), LinkProps, TextLink(), Button (+28 more)
 
 ### Community 1 - "app-header.tsx"
 Cohesion: 0.12
-Nodes (17): @radix-ui/react-avatar, AppHeader(), AppHeaderProps, mainNavItems, rightNavItems, AppearanceToggleDropdown(), Avatar, AvatarFallback (+9 more)
+Nodes (18): @radix-ui/react-dialog, AppHeader(), mainNavItems, rightNavItems, Avatar, AvatarFallback, AvatarImage, SheetContent (+10 more)
 
 ### Community 2 - "composer.json"
 Cohesion: 0.04
 Nodes (48): pestphp/pest-plugin, php-http/discovery, autoload, autoload-dev, psr-4, psr-4, config, allow-plugins (+40 more)
 
 ### Community 3 - "sidebar.tsx"
-Cohesion: 0.18
-Nodes (22): AppLogo(), AppSidebar(), footerNavItems, mainNavItems, Icon(), IconProps, NavFooter(), NavMain() (+14 more)
+Cohesion: 0.17
+Nodes (26): AppLogo(), AppSidebar(), mainNavItems, Icon(), IconProps, NavFooter(), NavMain(), NavUser() (+18 more)
 
 ### Community 5 - "WorkspacePersistenceTest.php"
 Cohesion: 0.06
@@ -210,113 +211,101 @@ Nodes (15): {closure#10}(), {closure#13}(), {closure#16}(), {closure#2}(), {clos
 Cohesion: 0.06
 Nodes (35): dependencies, class-variance-authority, clsx, concurrently, globals, @headlessui/react, @inertiajs/react, laravel-vite-plugin (+27 more)
 
-### Community 7 - "hr-workforce.tsx"
-Cohesion: 0.09
-Nodes (27): WorkspaceHelpButton(), WorkspaceNotifications(), Dashboard(), InventorySummary, metricDefinitions, OperationsAlert, OperationsAvailability, Panel() (+19 more)
+### Community 7 - "lucide-react"
+Cohesion: 0.14
+Nodes (20): @inertiajs/react, lucide-react, WorkspaceFlash(), defaultNotifications, NotificationItem, NotificationItem, workspaceLinks, AuthLayoutProps (+12 more)
 
 ### Community 8 - "Illuminate\Validation\Rule"
-Cohesion: 0.11
+Cohesion: 0.12
 Nodes (5): LoginRequest, ProfileUpdateRequest, {closure#2}(), StoreSaleRequest, {closure#2}()
 
-### Community 9 - "Illuminate\Database\Seeder"
-Cohesion: 0.24
-Nodes (4): FinanceExpenseSeeder, HrOperationsSeeder, SalesDemoSeeder, TradeOperationsSampleDataSeeder
-
 ### Community 10 - "web.php"
-Cohesion: 0.05
-Nodes (4): {closure#20}(), {closure#22}(), {closure#26}(), {closure#38}()
+Cohesion: 0.04
+Nodes (4): {closure#28}(), {closure#30}(), {closure#34}(), {closure#48}()
 
-### Community 11 - "WorkspaceHeader"
-Cohesion: 0.14
-Nodes (21): EmployeeRequestPanel(), RequestRecord, requestTypes, WorkspaceHeader(), WorkspaceMobileNavigation(), WorkspaceSidebar(), Card(), DataAnalytics() (+13 more)
-
-### Community 13 - "WorkspaceDashboardData.php"
-Cohesion: 0.06
-Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
+### Community 11 - "sales-commodities.tsx"
+Cohesion: 0.11
+Nodes (19): CrudManager(), resetForm(), startEditing(), submit(), Field, formDefaults(), Option, RecordData (+11 more)
 
 ### Community 14 - "package.json"
 Cohesion: 0.08
-Nodes (24): private, type, clsx, concurrently, eslint, lightningcss-linux-x64-gnu, powerbi-client, powerbi-client-react (+16 more)
+Nodes (27): private, type, clsx, concurrently, eslint, eslint-config-prettier, @eslint/js, eslint-plugin-react (+19 more)
 
 ### Community 15 - "Controller"
-Cohesion: 0.08
-Nodes (9): ConfirmablePasswordController, EmailVerificationNotificationController, EmailVerificationPromptController, NewPasswordController, PasswordResetLinkController, RegisteredUserController, VerifyEmailController, Controller (+1 more)
+Cohesion: 0.07
+Nodes (10): ConfirmablePasswordController, EmailVerificationNotificationController, EmailVerificationPromptController, NewPasswordController, PasswordResetLinkController, RegisteredUserController, VerifyEmailController, Controller (+2 more)
 
-### Community 16 - "sidebar.tsx"
-Cohesion: 0.13
-Nodes (15): SidebarContext, SidebarGroupAction, SidebarInput, SidebarMenuAction, SidebarMenuBadge, sidebarMenuButtonVariants, SidebarMenuSkeleton, SidebarMenuSub (+7 more)
+### Community 16 - "SalesDashboardController.php"
+Cohesion: 0.18
+Nodes (3): {closure#3}(), SalesDashboardController, UpdateSaleRequest
 
 ### Community 18 - "AGENTS.md"
 Cohesion: 0.06
 Nodes (35): APIs & Eloquent Resources, Application Structure & Architecture, Artisan, Conventions, Database, Deployment, Do Things the Laravel Way, Documentation Files (+27 more)
 
 ### Community 19 - "Sale"
-Cohesion: 0.20
+Cohesion: 0.21
 Nodes (5): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), SalesInventoryService
 
 ### Community 20 - "sales-dashboard.tsx"
-Cohesion: 0.10
-Nodes (33): CrudManager(), resetForm(), startEditing(), submit(), Field, formDefaults(), Option, RecordData (+25 more)
+Cohesion: 0.08
+Nodes (49): DepotOption, StockMovementDialog(), StockOption, Workflow, Alert, AlertDescription, AlertTitle, alertVariants (+41 more)
 
-### Community 21 - "breadcrumbs.tsx"
-Cohesion: 0.38
-Nodes (9): @radix-ui/react-slot, Breadcrumbs(), Breadcrumb, BreadcrumbEllipsis(), BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage (+1 more)
+### Community 21 - "farmer-dashboard.tsx"
+Cohesion: 0.24
+Nodes (16): AllocationTable(), Empty(), Farmer, FarmerDashboard(), Field(), Metric(), Offering, OfferingList() (+8 more)
 
 ### Community 23 - "bootstrap/app.php"
 Cohesion: 0.11
 Nodes (5): EnsureUserHasRole, FarmerPortalApiKey, HandleInertiaRequests, {closure#1}(), {closure#2}()
-
-### Community 24 - "User"
-Cohesion: 0.15
-Nodes (3): Sale, User, SalePolicy
 
 ### Community 25 - "Cloud CLI"
 Cohesion: 0.06
 Nodes (30): Adding a cache to an existing environment, Adding a database to an existing environment, Checklists for Multi-Step Operations, Custom domain setup, Full environment setup (app + database + cache + domain), New app from scratch, Application Setup, Billing and Usage (+22 more)
 
 ### Community 27 - "WorkspaceNotificationFeed"
-Cohesion: 0.16
+Cohesion: 0.15
 Nodes (5): Project Rules, Step 3: Confirm, {closure#3}(), {closure#4}(), WorkspaceNotificationFeed
 
 ### Community 28 - "AppLogoIcon"
-Cohesion: 0.24
-Nodes (12): AppLogoIcon(), Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, AuthCardLayout() (+4 more)
+Cohesion: 0.27
+Nodes (11): AppLogoIcon(), Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, AuthCardLayout() (+3 more)
 
 ### Community 29 - "components.json"
 Cohesion: 0.11
 Nodes (17): aliases, components, hooks, lib, ui, utils, iconLibrary, rsc (+9 more)
 
 ### Community 30 - "Illuminate\Database\Schema\Blueprint"
-Cohesion: 0.11
-Nodes (21): {closure#1}(), {closure#2}(), {closure#3}(), {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}() (+13 more)
+Cohesion: 0.14
+Nodes (18): {closure#1}(), {closure#10}(), {closure#11}(), {closure#12}(), {closure#13}(), {closure#14}(), {closure#2}(), {closure#3}() (+10 more)
 
 ### Community 31 - "@inertiajs/react"
-Cohesion: 0.11
-Nodes (26): @inertiajs/react, lucide-react, WorkspaceFlash(), defaultNotifications, NotificationItem, NotificationItem, workspaceLinks, CrudRecord (+18 more)
+Cohesion: 0.10
+Nodes (27): EmployeeRequestPanel(), RequestRecord, requestTypes, WorkspaceHeader(), WorkspaceMobileNavigation(), WorkspaceSidebar(), Card(), DataAnalytics() (+19 more)
 
 ### Community 32 - "compilerOptions"
 Cohesion: 0.11
 Nodes (17): compilerOptions, allowJs, baseUrl, esModuleInterop, forceConsistentCasingInFileNames, isolatedModules, jsx, module (+9 more)
 
-### Community 33 - "SalesDashboardController.php"
-Cohesion: 0.18
-Nodes (3): {closure#3}(), SalesDashboardController, UpdateSaleRequest
+### Community 33 - "dashboard.tsx"
+Cohesion: 0.22
+Nodes (9): WorkspaceNotifications(), Dashboard(), InventorySummary, metricDefinitions, OperationsAlert, OperationsAvailability, Panel(), QuotaLedgerEntry (+1 more)
 
 ### Community 34 - "HrProfileTest.php"
 Cohesion: 0.16
 Nodes (8): {closure#2}(), {closure#4}(), {closure#5}(), {closure#6}(), {closure#7}(), {closure#8}(), {closure#9}(), profilePhoto()
 
 ### Community 35 - "cn"
-Cohesion: 0.14
-Nodes (24): @radix-ui/react-dropdown-menu, @radix-ui/react-navigation-menu, DropdownMenuCheckboxItem, DropdownMenuLabel, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut(), DropdownMenuSubContent (+16 more)
+Cohesion: 0.06
+Nodes (54): class-variance-authority, @radix-ui/react-dropdown-menu, @radix-ui/react-navigation-menu, @radix-ui/react-select, @radix-ui/react-separator, @radix-ui/react-slot, @radix-ui/react-toggle, @radix-ui/react-toggle-group (+46 more)
 
-### Community 36 - "field-activities.tsx"
+### Community 36 - "inventory-warehouses.tsx"
 Cohesion: 0.11
-Nodes (14): ListPagination(), ListPaginationProps, DisbursementAllocation, DisbursementRecords(), DisbursementRecordsProps, HistoryRecord, Activity, activityLabels (+6 more)
+Nodes (23): ListPagination(), ListPaginationProps, WorkspaceHelpButton(), Depot, Employee, EmptyState(), HrWorkforce(), LeaveItem (+15 more)
 
-### Community 37 - "sheet.tsx"
-Cohesion: 0.24
-Nodes (9): @radix-ui/react-dialog, SheetContent, SheetContentProps, SheetDescription, SheetFooter(), SheetHeader(), SheetOverlay, SheetTitle (+1 more)
+### Community 37 - "finance-impact.tsx"
+Cohesion: 0.18
+Nodes (14): ContractFilter, DisbursementForm, downloadCsv(), EmptyState(), ExpenseRecord, FinanceAuditEvent, FinanceImpact(), FinanceImpactProps (+6 more)
 
 ### Community 38 - "Inertia React Development"
 Cohesion: 0.11
@@ -332,7 +321,11 @@ Nodes (11): A. Validation & HTTP input, B. Controllers & routing, C. Authorizati
 
 ### Community 41 - "BreadcrumbItem"
 Cohesion: 0.24
-Nodes (11): AppContent(), AppContentProps, AppShell(), AppShellProps, AppSidebarHeader(), SidebarInset, SidebarProvider, SidebarTrigger (+3 more)
+Nodes (12): AppContent(), AppContentProps, AppHeaderProps, AppShell(), AppShellProps, SidebarInset, SidebarProvider, AppHeaderLayout() (+4 more)
+
+### Community 42 - "Sale"
+Cohesion: 0.18
+Nodes (3): Sale, SaleStockAllocation, SalePolicy
 
 ### Community 44 - "app.tsx"
 Cohesion: 0.18
@@ -354,9 +347,9 @@ Nodes (8): {closure#1}(), {closure#2}(), {closure#3}(), {closure#4}(), {closure#
 Cohesion: 0.17
 Nodes (11): Apply Cross-Site Request Forgery Protection, Audit Dependencies, Authorize Protected Actions, Bind Query Parameters, Control Mass Assignment, Encrypt Sensitive Attributes When Appropriate, Escape Output in Its Context, Keep Secrets Out of Application Code (+3 more)
 
-### Community 52 - "use-appearance.tsx"
-Cohesion: 0.46
-Nodes (7): Appearance, applyTheme(), handleSystemThemeChange(), initializeTheme(), mediaQuery, prefersDark(), useAppearance()
+### Community 52 - "app-sidebar-header.tsx"
+Cohesion: 0.14
+Nodes (20): AppSidebarHeader(), AppearanceToggleDropdown(), AppearanceToggleTab(), DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, SidebarTrigger (+12 more)
 
 ### Community 54 - "FinanceDashboardTest.php"
 Cohesion: 0.36
@@ -375,8 +368,8 @@ Cohesion: 0.33
 Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 
 ### Community 63 - "role-dashboard.tsx"
-Cohesion: 0.24
-Nodes (11): PowerBiReport(), dashboardContent, DashboardData, EmptyPanel(), FinanceDashboard(), FinanceSnapshot, metricIcons, PowerBiVisualPlan() (+3 more)
+Cohesion: 0.11
+Nodes (23): axisFormat, ChartDatum, ChartSeries, DashboardChart(), DashboardChartProps, numberFormat, palette, dashboardContent (+15 more)
 
 ### Community 64 - "2026_10_06_180000_create_hr_operations_tables.php"
 Cohesion: 0.33
@@ -388,15 +381,23 @@ Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 
 ### Community 77 - "WorkspaceDashboardData"
 Cohesion: 0.38
-Nodes (4): WorkspaceDashboardData, {closure#11}(), {closure#12}(), {closure#14}()
+Nodes (4): WorkspaceDashboardData, {closure#18}(), {closure#20}(), {closure#22}()
 
 ### Community 78 - "optionalDependencies"
 Cohesion: 0.50
 Nodes (4): optionalDependencies, lightningcss-linux-x64-gnu, @rollup/rollup-linux-x64-gnu, @tailwindcss/oxide-linux-x64-gnu
 
+### Community 79 - "Illuminate\Support\Facades\Schema"
+Cohesion: 0.14
+Nodes (4): {closure#1}(), {closure#1}(), {closure#1}(), {closure#2}()
+
 ### Community 81 - "Architecture Best Practices"
 Cohesion: 0.18
 Nodes (11): Architecture Best Practices, Depend on Contracts at Boundaries, Extract Focused Business Operations, Follow Framework Conventions, Inject Required Dependencies, Specify a Deterministic Sort Order, Use Atomic Locks for Race Conditions, Use `Concurrency::run()` for Parallel Execution (+3 more)
+
+### Community 85 - "Illuminate\Database\Seeder"
+Cohesion: 0.15
+Nodes (6): DatabaseSeeder, ErpSampleDataSeeder, HrOperationsSeeder, SalesDemoSeeder, SyntheticDatasetSeeder, TradeOperationsSampleDataSeeder
 
 ### Community 95 - "Tailwind CSS Development"
 Cohesion: 0.18
@@ -430,9 +431,9 @@ Nodes (8): Add Indexes for Measured Query Patterns, Count Relationships Without 
 Cohesion: 0.22
 Nodes (8): Apply Global Scopes Sparingly, Cast Date and Time Attributes, Define Attribute Casts, Define Precise Relationship Types, Eloquent Best Practices, Keep Application Queries Model-Aware, Use Local Scopes for Reusable Queries, Use `whereBelongsTo()` for Relationship Queries
 
-### Community 105 - "eslint.config.js"
-Cohesion: 0.25
-Nodes (6): eslint-config-prettier, @eslint/js, eslint-plugin-react, eslint-plugin-react-hooks, globals, typescript-eslint
+### Community 105 - "field-activities.tsx"
+Cohesion: 0.15
+Nodes (8): Activity, activityLabels, EditRequest, Employee, Farmer, FieldActivities(), Props, statusStyles
 
 ### Community 107 - "Blade and View Best Practices"
 Cohesion: 0.25
@@ -514,57 +515,57 @@ Nodes (4): Datasets, Each Test Makes Its Own Data, Factories and Test Data, Reco
 Cohesion: 0.40
 Nodes (5): Consistency First, How to Apply, Rule Index, Testing Best Practices, What to Test
 
-### Community 131 - "inventory-warehouses.tsx"
-Cohesion: 0.24
-Nodes (9): CommodityRecord, DepotUtilization, EmptyState(), exportStockRecords(), InventoryEvent, InventoryWarehouses(), metrics, Panel() (+1 more)
+### Community 129 - "SystemAccessController.php"
+Cohesion: 0.31
+Nodes (4): {closure#1}(), {closure#2}(), {closure#3}(), SystemAccessController
+
+### Community 134 - "Illuminate\Database\Migrations\Migration"
+Cohesion: 0.12
+Nodes (4): {closure#1}(), {closure#1}(), {closure#1}(), {closure#2}()
 
 ### Community 135 - "system-settings.tsx"
 Cohesion: 0.24
 Nodes (7): AuditEvent, configurationAreas, DatabaseStatus, EmptyState(), metrics, Panel(), SystemSettings()
 
-### Community 136 - "StockMovementController.php"
-Cohesion: 0.39
-Nodes (3): {closure#1}(), {closure#2}(), StockMovementController
+### Community 136 - "Illuminate\Validation\ValidationException"
+Cohesion: 0.14
+Nodes (5): DisbursementController, FinanceDisbursementController, {closure#1}(), {closure#2}(), StockMovementController
+
+### Community 138 - "api.php"
+Cohesion: 0.09
+Nodes (5): PasswordController, ProfileController, {closure#2}(), {closure#4}(), {closure#7}()
 
 ### Community 139 - "Illuminate\Http\Request"
-Cohesion: 0.14
-Nodes (3): {closure#3}(), FieldActivityController, FinanceSettingsController
+Cohesion: 0.15
+Nodes (4): {closure#3}(), FieldActivityController, FinanceSettingsController, NotificationController
 
 ### Community 141 - "FinanceDashboardData"
 Cohesion: 0.83
-Nodes (3): FinanceDashboardData, {closure#17}(), {closure#31}()
+Nodes (3): FinanceDashboardData, {closure#25}(), {closure#41}()
 
-### Community 142 - "finance-impact.tsx"
-Cohesion: 0.18
-Nodes (14): ContractFilter, DisbursementForm, downloadCsv(), EmptyState(), ExpenseRecord, FinanceAuditEvent, FinanceImpact(), FinanceImpactProps (+6 more)
-
-### Community 146 - "Illuminate\Http\RedirectResponse"
-Cohesion: 0.10
-Nodes (7): {closure#2}(), FarmerController, FinanceDisbursementController, NotificationController, ProfileController, WorkspacePreferenceController, SystemAccessController
-
-### Community 148 - "Illuminate\Support\Facades\Schema"
-Cohesion: 0.15
-Nodes (3): {closure#1}(), {closure#1}(), {closure#1}()
+### Community 147 - "0001_01_01_000002_create_jobs_table.php"
+Cohesion: 0.33
+Nodes (3): {closure#1}(), {closure#2}(), {closure#3}()
 
 ## Knowledge Gaps
 - **13 isolated node(s):** `eslint`, `prettier`, `prettier-plugin-organize-imports`, `prettier-plugin-tailwindcss`, `@types/react` (+8 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 928 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **70 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 952 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **72 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Organize Controllers Around Resources` connect `Naming and Structure` to `Routing and Controller Best Practices`?**
-  _High betweenness centrality (0.082) - this node is a cross-community bridge._
+  _High betweenness centrality (0.088) - this node is a cross-community bridge._
 - **What connects `eslint`, `prettier`, `prettier-plugin-organize-imports` to the rest of the system?**
   _13 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `react` be split into smaller, more focused modules?**
-  _Cohesion score 0.05364145658263305 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.14675324675324675 - nodes in this community are weakly interconnected._
 - **Why does `Routing and Controller Best Practices` connect `Routing and Controller Best Practices` to `Naming and Structure`?**
-  _High betweenness centrality (0.082) - this node is a cross-community bridge._
+  _High betweenness centrality (0.088) - this node is a cross-community bridge._
 - **Should `app-header.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.12310606060606061 - nodes in this community are weakly interconnected._
-- **Why does `User` connect `User` to `WorkspacePersistenceTest.php`, `Illuminate\Validation\Rule`, `Illuminate\Database\Seeder`, `PasswordUpdateTest.php`, `DevelopmentQuickAccessSeeder`, `Inertia\Response`, `Sale`, `Inertia\Inertia`, `PasswordConfirmationTest.php`, `AuthenticationTest.php`, `DatabaseSeeder.php`, `WorkspaceNotificationFeed`, `HrProfileTest.php`, `FinanceSettingsTest.php`, `Illuminate\Support\Str`, `HrAttendanceLeaveTest.php`, `SalesDashboardTest.php`, `PasswordResetTest.php`, `FinanceDashboardTest.php`, `EmailVerificationTest.php`, `HrWorkforceTest.php`, `HrAuthTest.php`, `ProfileUpdateTest.php`, `WorkspacePreferenceTest.php`, `DevelopmentQuickAccessSeeder.php`?**
-  _High betweenness centrality (0.062) - this node is a cross-community bridge._
+  _Cohesion score 0.12413793103448276 - nodes in this community are weakly interconnected._
+- **Why does `User` connect `User` to `WorkspacePersistenceTest.php`, `Illuminate\Validation\Rule`, `PasswordConfirmationTest.php`, `DevelopmentQuickAccessSeeder`, `HrController.php`, `Sale`, `AuthenticatedSessionController.php`, `AuthenticationTest.php`, `WorkspaceNotificationFeed`, `HrProfileTest.php`, `FinanceSettingsTest.php`, `Sale`, `Illuminate\Support\Str`, `HrAttendanceLeaveTest.php`, `SalesDashboardTest.php`, `PasswordResetTest.php`, `FinanceDashboardTest.php`, `EmailVerificationTest.php`, `HrWorkforceTest.php`, `HrAuthTest.php`, `ProfileUpdateTest.php`, `WorkspacePreferenceTest.php`, `HrAnalyticsDatasetSeeder.php`, `Illuminate\Database\Seeder`?**
+  _High betweenness centrality (0.060) - this node is a cross-community bridge._
 - **Should `composer.json` be split into smaller, more focused modules?**
   _Cohesion score 0.04081632653061224 - nodes in this community are weakly interconnected._

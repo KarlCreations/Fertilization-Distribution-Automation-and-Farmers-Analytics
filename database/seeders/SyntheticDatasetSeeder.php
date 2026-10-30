@@ -58,6 +58,21 @@ class SyntheticDatasetSeeder extends Seeder
             DB::table('erp_shifts')->insert(['employee_id' => $employeeIds[$i - 1], 'shift_type' => 'field_duty', 'shift_date' => now()->addDays($i % 14)->toDateString(), 'zone_id' => $zoneIds[$i - 1], 'depot_id' => $depotIds[$i - 1], 'status' => 'scheduled', 'notes' => 'Synthetic shift.', 'created_at' => $now, 'updated_at' => $now]);
             DB::table('erp_staffing_actions')->insert(['title' => 'Synthetic staffing action '.$i, 'action_type' => 'dispatch', 'employee_id' => $employeeIds[$i - 1], 'zone_id' => $zoneIds[$i - 1], 'status' => $i % 3 ? 'open' : 'completed', 'requested_by' => $userId, 'details' => 'Synthetic operations staffing record.', 'created_at' => $now, 'updated_at' => $now]);
             DB::table('erp_attendance_records')->insert(['employee_id' => $employeeIds[$i - 1], 'date' => now()->subDays($i)->toDateString(), 'status' => $i % 12 === 0 ? 'absent' : 'present', 'clock_in' => '08:00', 'clock_out' => '17:00', 'notes' => 'Synthetic attendance.', 'created_at' => $now, 'updated_at' => $now]);
+            if ($i <= 6) {
+                $todayStatus = $i === 6 ? 'late' : 'present';
+                $todayClockIn = $todayStatus === 'late' ? '09:15' : '08:00';
+
+                DB::table('erp_attendance_records')->insert([
+                    'employee_id' => $employeeIds[$i - 1],
+                    'date' => now()->toDateString(),
+                    'status' => $todayStatus,
+                    'clock_in' => $todayClockIn,
+                    'clock_out' => null,
+                    'notes' => 'Sample attendance for the HR dashboard.',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
             DB::table('erp_leave_requests')->insert(['employee_id' => $employeeIds[$i - 1], 'leave_type' => 'annual', 'start_date' => now()->addDays($i)->toDateString(), 'end_date' => now()->addDays($i + 2)->toDateString(), 'reason' => 'Synthetic leave request.', 'status' => $i % 3 ? 'pending' : 'approved', 'reviewed_by' => $userId, 'admin_notes' => null, 'created_at' => $now, 'updated_at' => $now]);
             DB::table('hr_notification_preferences')->insert(['user_id' => $userId, 'created_at' => $now, 'updated_at' => $now]);
             DB::table('erp_disbursement_records')->insert(['farmer_quota_id' => $quotaIds[$i - 1], 'quantity' => 5 + ($i % 20), 'recorded_by' => $userId, 'created_at' => $now, 'updated_at' => $now]);

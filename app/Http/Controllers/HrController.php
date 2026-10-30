@@ -29,7 +29,11 @@ class HrController extends Controller
         $fieldAssigned = DB::table('erp_employees')->whereNotNull('zone_id')->count();
         $openActionsCount = DB::table('erp_staffing_actions')->whereIn('status', ['open', 'in_progress'])->count();
         $todayStr = now()->format('Y-m-d');
-        $attendanceSummary = $this->attendanceSummary($this->dailyAttendance($todayStr));
+        $dailyAttendance = $this->dailyAttendance($todayStr);
+        $attendanceSummary = $this->attendanceSummary($dailyAttendance);
+        $presentEmployees = $dailyAttendance
+            ->whereIn('status', ['present', 'late'])
+            ->values();
         $attendanceActivity = $activeEmployees > 0
             ? round((($attendanceSummary['present'] + $attendanceSummary['late']) / $activeEmployees) * 100, 1)
             : 0;
@@ -136,6 +140,7 @@ class HrController extends Controller
                         'restDay' => $attendanceSummary['rest_day'],
                     ],
                 ],
+                'presentEmployees' => $presentEmployees,
                 'pendingLeaveRequests' => $pendingLeaveRequests,
                 'upcomingSchedules' => $upcomingSchedules,
                 'recentActivity' => $recentActivity,

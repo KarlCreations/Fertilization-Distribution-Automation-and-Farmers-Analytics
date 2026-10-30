@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 
-import PowerBiReport from '@/components/power-bi-report';
+import DashboardChart from '@/components/dashboard-chart';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
@@ -256,6 +256,21 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
         [contractFilter, searchTerm, tradeContracts],
     );
     const selectedQuota = quotaLedger.find((quota) => quota.id === selectedQuotaId);
+    const expensesByCategory = useMemo(() => {
+        const totals = new Map<string, number>();
+        for (const expense of expenses) {
+            totals.set(expense.category, (totals.get(expense.category) ?? 0) + Number(expense.amount));
+        }
+        return Array.from(totals, ([label, amount]) => ({ label, values: [amount] }));
+    }, [expenses]);
+    const contractsByStatus = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const contract of filteredContracts) {
+            const status = contract.status.replaceAll('_', ' ').toLowerCase();
+            counts.set(status, (counts.get(status) ?? 0) + 1);
+        }
+        return Array.from(counts, ([label, count]) => ({ label, values: [count] }));
+    }, [filteredContracts]);
     const remainingQuota = selectedQuota ? Number(selectedQuota.allocated_quantity) - Number(selectedQuota.disbursed_quantity) : 0;
     const disbursementRate = metrics.allocatedMt > 0 ? Math.min(100, (metrics.disbursedMt / metrics.allocatedMt) * 100) : 0;
 
@@ -367,9 +382,6 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                 <div className="min-w-0 lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
                     <WorkspaceSidebar />
                     <main className="min-w-0 max-w-full p-3 sm:p-5 lg:p-6">
-                        <div className="mb-4">
-                            <PowerBiReport title="Finance analytics" />
-                        </div>
                         <div className="mb-7 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
                             <div>
                                 <div className="mb-2 flex gap-2 text-xs font-medium text-[#667085]">
@@ -440,6 +452,46 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                     </p>
                                 </article>
                             ))}
+                        </section>
+                        <section className="mt-4 grid gap-4 xl:grid-cols-2" aria-label="Financial charts">
+                            <DashboardChart
+                                title="Recorded amounts"
+                                description="Overall ERP monetary totals. The source does not specify the trade value currency."
+                                data={[
+                                    { label: 'Trade value', values: [Number(metrics.contractValue)] },
+                                    { label: 'Sales revenue', values: [Number(metrics.salesRevenue)] },
+                                    { label: 'Expenses', values: [Number(metrics.totalExpenses)] },
+                                    { label: 'Net position', values: [Number(metrics.netPosition)] },
+                                ]}
+                                series={[{ label: 'Recorded amount' }]}
+                                emptyMessage="No financial totals have been recorded yet."
+                            />
+                            <DashboardChart
+                                title="Quota utilization"
+                                description="Overall disbursed and remaining fertilizer quota across all ERP records."
+                                type="donut"
+                                data={[
+                                    { label: 'Disbursed', values: [Number(metrics.disbursedMt)] },
+                                    { label: 'Remaining', values: [Math.max(0, Number(metrics.remainingMt))] },
+                                ]}
+                                series={[{ label: 'Fertilizer quantity' }]}
+                                unit="MT"
+                                emptyMessage="No fertilizer quota has been allocated yet."
+                            />
+                            <DashboardChart
+                                title="Expenses by category"
+                                description="Totals from the shown expense records, across their recorded statuses; older expenses may not be included."
+                                data={expensesByCategory}
+                                series={[{ label: 'Expense amount' }]}
+                                emptyMessage="No expense records are available to chart."
+                            />
+                            <DashboardChart
+                                title="Contract status"
+                                description="Counts from the shown trade contracts, respecting the search and contract status filters."
+                                data={contractsByStatus}
+                                series={[{ label: 'Contracts' }]}
+                                emptyMessage="No trade contracts match the current filters."
+                            />
                         </section>
                         <div className="mt-4 grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
                             <div className="min-w-0 space-y-4">

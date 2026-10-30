@@ -2,6 +2,7 @@ import { Head, router, useForm } from '@inertiajs/react';
 import { CalendarDays, CheckCircle2, Clock3, MapPin, Package, Settings, Sprout, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import AppLayout from '@/layouts/app-layout';
+import DashboardChart from '@/components/dashboard-chart';
 
 type Farmer = { id: number; full_name: string; phone: string | null; house_address: string | null; barangay: string | null; municipality: string | null; province: string | null; region: string | null; postal_code: string | null; latitude: number | null; longitude: number | null; status: string; biometric_verified: boolean; zone_name: string | null };
 type Quota = { id: number; commodity_name: string; cycle_name: string; allocated_quantity: number; disbursed_quantity: number; status: string };
@@ -16,11 +17,25 @@ export default function FarmerDashboard({ farmer, quotas, offerings, allocated, 
     });
     const [notifications, setNotifications] = useState(true);
     const progress = allocated ? Math.min((disbursed / allocated) * 100, 100) : 0;
-    const tabs = [{ id: 'overview' as const, label: 'Overview', icon: Package }, { id: 'offerings' as const, label: 'Offerings', icon: Sprout }, { id: 'profile' as const, label: 'Profile', icon: UserRound }, { id: 'settings' as const, label: 'Settings', icon: Settings }];
-
+    const allocationsByOffering = useMemo(() => {
+        const groups = new Map<string, number[]>();
+        for (const quota of quotas) {
+            const label = `${quota.commodity_name} · ${quota.cycle_name}`;
+            const quantities = groups.get(label) ?? [0, 0];
+            quantities[0] += Number(quota.allocated_quantity);
+            quantities[1] += Number(quota.disbursed_quantity);
+            groups.set(label, quantities);
+        }
+        return Array.from(groups, ([label, values]) => ({ label, values }));
+    }, [quotas]);
     return <AppLayout breadcrumbs={[{ title: 'Farmer dashboard', href: route('farmer-dashboard') }]}><Head title="Farmer dashboard" /><main className="mx-auto w-full max-w-7xl space-y-4 overflow-x-hidden p-3 sm:space-y-6 sm:p-5 lg:p-8">
         <section className="rounded-2xl bg-[#123b2a] p-5 text-white shadow-sm sm:p-8"><div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end"><div className="min-w-0"><p className="text-sm text-emerald-200">Farmer portal</p><h1 className="mt-2 truncate text-2xl font-semibold sm:text-3xl">{farmer.full_name}</h1><p className="mt-2 max-w-xl text-sm leading-6 text-emerald-100">Manage your fertilizer access, offerings, and profile.</p></div><div className="flex items-center gap-2 text-sm text-emerald-100"><MapPin className="size-4 shrink-0" />{farmer.zone_name ?? 'Location pending'}</div></div></section>
-        {tab === 'overview' && <><div className="grid gap-4 sm:grid-cols-3"><Metric icon={Package} label="Allocated fertilizer" value={`${allocated.toLocaleString()} MT`} /><Metric icon={Sprout} label="Disbursed fertilizer" value={`${disbursed.toLocaleString()} MT`} /><Metric icon={CheckCircle2} label="Fulfillment" value={`${progress.toFixed(0)}%`} /></div><div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]"><OfferingList offerings={offerings} /><ProfileStatus farmer={farmer} /></div><AllocationTable quotas={quotas} /></>}
+        {tab === 'overview' && <><div className="grid gap-4 sm:grid-cols-3"><Metric icon={Package} label="Allocated fertilizer" value={`${allocated.toLocaleString()} MT`} /><Metric icon={Sprout} label="Disbursed fertilizer" value={`${disbursed.toLocaleString()} MT`} /><Metric icon={CheckCircle2} label="Fulfillment" value={`${progress.toFixed(0)}%`} /></div>
+            <div className="grid gap-4 xl:grid-cols-2">
+                <DashboardChart title="Allocations by offering and cycle" description="Your recorded allocated and disbursed fertilizer, grouped by product and subsidy cycle." data={allocationsByOffering} series={[{ label: 'Allocated', color: '#2563eb' }, { label: 'Disbursed', color: '#059669' }]} unit="MT" emptyMessage="Your allocations will appear here once recorded." />
+                <DashboardChart title="Quota fulfillment" description="Disbursed fertilizer and the remaining balance of your allocation." type="donut" data={[{ label: 'Disbursed', values: [Number(disbursed)] }, { label: 'Remaining', values: [Math.max(0, Number(allocated) - Number(disbursed))] }]} series={[{ label: 'Fertilizer quantity' }]} unit="MT" emptyMessage="No fertilizer quota has been allocated yet." />
+            </div>
+            <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]"><OfferingList offerings={offerings} /><ProfileStatus farmer={farmer} /></div><AllocationTable quotas={quotas} /></>}
         {tab === 'offerings' && <OfferingList offerings={offerings} />}
         {tab === 'profile' && <ProfilePanel farmer={farmer} />}
         {tab === 'settings' && <SettingsPanel notifications={notifications} setNotifications={setNotifications} />}

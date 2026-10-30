@@ -5,7 +5,6 @@ import {
     Bell,
     BriefcaseBusiness,
     CalendarClock,
-    ChartNoAxesCombined,
     CheckCircle2,
     CircleHelp,
     Clock,
@@ -27,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import PowerBiReport from '@/components/power-bi-report';
+import DashboardChart, { type ChartDatum } from '@/components/dashboard-chart';
 import WorkspaceHeader from '@/components/workspace-header';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import { type SharedData } from '@/types';
@@ -52,6 +51,14 @@ type DashboardData = {
             restDay?: number;
         };
     };
+    presentEmployees?: Array<{
+        id: number;
+        employee_code: string;
+        employee_name: string;
+        department: string | null;
+        time_in: string | null;
+        status: 'present' | 'late';
+    }>;
     pendingLeaveRequests?: Array<{
         id: number;
         employee_name: string;
@@ -153,62 +160,82 @@ const dashboardContent: Record<Role, { title: string; description: string; metri
 
 const metricIcons = [UsersRound, MapPinned, ShieldCheck, FileText];
 
-const visualPlans: Record<Role, Array<{ title: string; type: string; description: string }>> = {
-    inventory: [
-        { title: 'Stock position', type: 'Clustered bar chart', description: 'On-hand quantity compared with capacity and reorder thresholds.' },
-        { title: 'Stock movement', type: 'Line chart', description: 'Inbound, outbound, and restocking activity over time.' },
-    ],
-    sales: [
-        { title: 'Sales trend', type: 'Line chart', description: 'Revenue, volume, and transactions by month.' },
-        { title: 'Sales by area', type: 'Map / bar chart', description: 'Sales performance by zone, depot, and distributor.' },
-    ],
-    finance: [
-        { title: 'Financial position', type: 'KPI cards', description: 'Revenue, expenses, outstanding payments, and net position.' },
-        { title: 'Revenue versus expenses', type: 'Combo chart', description: 'Monthly income and expense comparison.' },
-    ],
-    hr: [
-        { title: 'Workforce status', type: 'KPI cards', description: 'Roster, attendance exceptions, leave, and field readiness.' },
-        { title: 'Staffing by zone', type: 'Bar chart', description: 'Employee allocation and workforce coverage by zone.' },
-    ],
-    subsidy: [
-        { title: 'Subsidy utilization', type: 'Gauge / KPI', description: 'Allocated fertilizer compared with disbursed quantities.' },
-        { title: 'Farmer coverage', type: 'Map / heatmap', description: 'Registered and served farmers by operational zone.' },
-    ],
-    field_operations: [
-        { title: 'Assignment status', type: 'Stacked bar chart', description: 'Scheduled, in-progress, completed, and overdue activities.' },
-        { title: 'Field workload', type: 'Bar chart', description: 'Assignments and completion rates by employee and zone.' },
-    ],
-};
+function RoleCharts({ role, data }: { role: Role; data?: DashboardData }) {
+    const attendance = data?.metrics?.attendanceSummary;
+    const metricGroups = new Map<string, ChartDatum[]>();
+    for (const metric of data?.customMetrics ?? []) {
+        const unit = metric.suffix.trim();
+        const group = metricGroups.get(unit) ?? [];
+        group.push({ label: metric.label, values: [Number(metric.value)] });
+        metricGroups.set(unit, group);
+    }
+    const registrationsByZone = new Map<string, number>();
+    for (const farmer of data?.newRegisteredFarmers ?? []) {
+        const zone = farmer.zone_name || 'Unassigned';
+        registrationsByZone.set(zone, (registrationsByZone.get(zone) ?? 0) + 1);
+    }
 
-function PowerBiVisualPlan({ role }: { role: Role }) {
     return (
-        <section className="mt-6" aria-label="Power BI visualization plan">
-            <div className="mb-3 flex items-center justify-between gap-3">
-                <div>
-                    <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Power BI visualization containers</h2>
-                    <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Planned visuals for this overview dashboard.</p>
-                </div>
-                <span className="rounded-full bg-[#f2f4f7] px-2.5 py-1 text-[10px] font-medium text-[#667085]">Planned visuals</span>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-                {visualPlans[role].map((visual) => (
-                    <article key={visual.title} className="rounded-lg border border-dashed border-[#b2ddff] bg-white p-4 dark:border-blue-900 dark:bg-gray-900">
-                        <div className="flex items-start justify-between gap-3">
+        <section className="mt-6 grid gap-4 xl:grid-cols-2" aria-label={`${dashboardContent[role].title} charts`}>
+            {role === 'hr' ? (
+                <>
+                    <DashboardChart title="Attendance status" description="Attendance counts reported in the current dashboard summary." type="donut" series={[{ label: 'Employees' }]} data={attendance ? [
+                        { label: 'Present', values: [attendance.present] },
+                        { label: 'Late', values: [attendance.late] },
+                        { label: 'Absent', values: [attendance.absent] },
+                        { label: 'On leave', values: [attendance.onLeave] },
+                        { label: 'Rest day', values: [attendance.restDay ?? 0] },
+                    ] : []} />
+                    <DashboardChart title="Staffing by zone" description="Assigned employees in the dashboard's zone summary." series={[{ label: 'Employees' }]} data={(data?.fieldOperations ?? []).map((zone) => ({ label: zone.name, values: [Number(zone.staff_count)] }))} />
+                    <DashboardChart title="Workforce by department" description="Employee counts by department." series={[{ label: 'Employees' }]} data={(data?.departmentBreakdown ?? []).map((department) => ({ label: department.department || 'Unassigned', values: [Number(department.total)] }))} />
+                    <section className="rounded-xl border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900 xl:col-span-2" aria-labelledby="present-employees-heading">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
-                                <h3 className="text-sm font-semibold text-[#101828] dark:text-white">{visual.title}</h3>
-                                <p className="mt-1 text-xs leading-5 text-[#667085] dark:text-gray-400">{visual.description}</p>
+                                <h2 id="present-employees-heading" className="text-sm font-semibold text-[#101828] dark:text-white">Employees present today</h2>
+                                <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Active HR employees marked present or late in today&apos;s attendance records.</p>
                             </div>
-                            <span className="shrink-0 rounded-full bg-[#eff8ff] px-2 py-1 text-[10px] font-semibold text-[#175cd3]">{visual.type}</span>
+                            <span className="rounded-full bg-[#ecfdf3] px-2.5 py-1 text-xs font-semibold text-[#067647] dark:bg-emerald-950/40 dark:text-emerald-300">
+                                {(data?.presentEmployees ?? []).length} present
+                            </span>
                         </div>
-                        <div className="mt-4 flex min-h-24 items-center justify-center rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] text-center dark:border-gray-700 dark:bg-gray-800/40">
-                            <div>
-                                <ChartNoAxesCombined className="mx-auto size-5 text-[#84adff]" />
-                                <p className="mt-1 text-[11px] text-[#98a2b3]">Power BI visual container</p>
+                        {(data?.presentEmployees ?? []).length === 0 ? (
+                            <p className="mt-5 rounded-lg border border-dashed border-[#d0d5dd] p-4 text-sm text-[#667085] dark:border-gray-700 dark:text-gray-400">No employees are marked present today.</p>
+                        ) : (
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                {(data?.presentEmployees ?? []).map((employee) => (
+                                    <article key={employee.id} className="rounded-lg border border-[#eaecf0] p-4 dark:border-gray-800">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-semibold text-[#101828] dark:text-white">{employee.employee_name}</p>
+                                                <p className="mt-1 truncate text-xs text-[#667085] dark:text-gray-400">
+                                                    {employee.employee_code} · {employee.department || 'No department'}
+                                                </p>
+                                            </div>
+                                            <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${employee.status === 'late' ? 'bg-[#fffaeb] text-[#b54708] dark:bg-amber-950/40 dark:text-amber-300' : 'bg-[#ecfdf3] text-[#067647] dark:bg-emerald-950/40 dark:text-emerald-300'}`}>
+                                                {employee.status === 'late' ? 'Late' : 'Present'}
+                                            </span>
+                                        </div>
+                                        <p className="mt-3 text-xs text-[#667085] dark:text-gray-400">Time in: {employee.time_in || 'Not recorded'}</p>
+                                    </article>
+                                ))}
                             </div>
-                        </div>
-                    </article>
-                ))}
-            </div>
+                        )}
+                    </section>
+                </>
+            ) : (
+                <>
+                    {Array.from(metricGroups, ([unit, metrics]) => (
+                        <DashboardChart key={unit} title={unit ? `Operational quantities (${unit})` : 'Operational counts'} description="Current dashboard indicators, grouped by measurement unit." unit={unit || undefined} series={[{ label: 'Value' }]} data={metrics} />
+                    ))}
+                    {role === 'inventory' && <DashboardChart title="Fertilizer demand and available stock" description="Current month's demand compared with stock for the commodities listed in the demand summary." unit="units" series={[{ label: 'Demand' }, { label: 'On hand' }]} data={(data?.monthlyDemand ?? []).map((item) => ({ label: item.name, values: [Number(item.demandQuantity), Number(item.onHandQuantity)] }))} />}
+                    {role === 'subsidy' && <DashboardChart title="Pending farmer registrations by zone" description="Counts from the new registration records displayed on this dashboard." series={[{ label: 'Farmers' }]} data={Array.from(registrationsByZone, ([label, value]) => ({ label, values: [value] }))} />}
+                    {(role === 'field_operations' || role === 'inventory') && <DashboardChart title="Operational alerts" description="Number of alert notices displayed on this dashboard by severity." type="donut" series={[{ label: 'Alerts' }]} data={data?.alerts ? [
+                        { label: 'Critical', values: [data.alerts.filter((alert) => alert.tone === 'critical').length] },
+                        { label: 'Warning', values: [data.alerts.filter((alert) => alert.tone === 'warning').length] },
+                    ] : []} emptyMessage="No operational alerts to display." />}
+                    {!metricGroups.size && role !== 'inventory' && role !== 'subsidy' && role !== 'field_operations' && <DashboardChart title="Operational summary" series={[{ label: 'Records' }]} data={[]} />}
+                </>
+            )}
         </section>
     );
 }
@@ -389,7 +416,13 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 </article>
                             ))}
                         </section>
-                        <PowerBiVisualPlan role="finance" />
+                        <section className="mt-6 grid gap-4 xl:grid-cols-2" aria-label="Finance charts">
+                            <DashboardChart title="Quota fulfillment" description="Total quota quantities across all farmer allocations." type="donut" unit="MT" series={[{ label: 'Quantity' }]} data={[
+                                { label: 'Disbursed', values: [Number(financeData.metrics.disbursedMt)] },
+                                { label: 'Remaining', values: [Number(financeData.metrics.remainingMt)] },
+                            ]} />
+                            <DashboardChart title="Trade contract value" description="Recorded value of each contract in the current dashboard view; currency unspecified." series={[{ label: 'Contract value' }]} data={filteredContracts.map((contract) => ({ label: contract.contract_ref, values: [Number(contract.contract_value)] }))} />
+                        </section>
                         <div className="mt-5 grid gap-5 xl:grid-cols-2">
                             <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white">
                                 <div className="flex items-center justify-between gap-3 p-5">
@@ -514,10 +547,6 @@ function EmptyPanel({ title, icon: Icon }: { title: string; icon: typeof Databas
 }
 
 export default function RoleDashboard({ role, dashboardData, financeData }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot }) {
-    if (role === 'finance' && financeData) {
-        return <FinanceDashboard financeData={financeData} />;
-    }
-
     const { flash } = usePage<SharedData & { flash?: { success?: string } }>().props;
     const content = dashboardContent[role];
 
@@ -538,6 +567,10 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
         zone_id: '',
         details: '',
     });
+
+    if (role === 'finance' && financeData) {
+        return <FinanceDashboard financeData={financeData} />;
+    }
 
     const handleCreateAction = (e: React.FormEvent) => {
         e.preventDefault();
@@ -706,10 +739,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                             )}
                         </section>
 
-                        <div className="mt-6">
-                            <PowerBiReport title={`${content.title} analytics`} />
-                        </div>
-                        <PowerBiVisualPlan role={role} />
+                        <RoleCharts role={role} data={dashboardData} />
 
                         {role === 'inventory' && dashboardData?.monthlyDemand && (
                             <section className="mt-6 rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
