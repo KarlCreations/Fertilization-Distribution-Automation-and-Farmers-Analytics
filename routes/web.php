@@ -165,6 +165,14 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:hr,hr_employee')
         ->name('hr.attendance.store');
 
+    Route::post('hr/attendance/auto-record', [HrController::class, 'autoRecordAttendance'])
+        ->middleware('role:hr,hr_employee')
+        ->name('hr.attendance.auto-record');
+
+    Route::post('hr/attendance/clock', [HrController::class, 'clockEmployee'])
+        ->middleware('role:hr,hr_employee')
+        ->name('hr.attendance.clock');
+
     Route::post('hr/leave-requests/{id}/review', [HrController::class, 'reviewLeaveRequest'])
         ->middleware('role:hr,hr_employee')
         ->name('hr.leave-requests.review');

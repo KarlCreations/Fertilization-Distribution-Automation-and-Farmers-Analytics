@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     Bell,
+    CalendarClock,
     Check,
     CheckCircle2,
     ChevronRight,
     CircleHelp,
     Leaf,
-    MapPinned,
     Menu,
     Moon,
-    Plus,
     Search,
     Settings,
     ShieldCheck,
@@ -20,77 +18,66 @@ import {
     UsersRound,
     X,
 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useAppearance } from '@/hooks/use-appearance';
 import { type SharedData } from '@/types';
 
-type NotificationItem = {
-    id: number;
-    title: string;
-    description: string;
-    time: string;
-    read: boolean;
-    type: 'success' | 'info' | 'warning';
-};
-
-const defaultNotifications: NotificationItem[] = [
+const hrNavigationShortcuts = [
+    { label: 'My HR dashboard', routeName: 'hr-dashboard', params: {}, icon: UsersRound, keywords: 'dashboard overview home' },
+    { label: 'HR & workforce management', routeName: 'hr-workforce', params: {}, icon: UsersRound, keywords: 'employees roster shifts zones' },
     {
-        id: 1,
-        title: 'Workforce Roster Updated',
-        description: 'New employee accounts and field zone assignments logged.',
-        time: '10 mins ago',
-        read: false,
-        type: 'info',
+        label: 'Daily attendance & auto-record',
+        routeName: 'hr-attendance-leave',
+        params: { tab: 'attendance' },
+        icon: CalendarClock,
+        keywords: 'attendance clock in out automate schedule',
     },
     {
-        id: 2,
-        title: 'Shift Schedule Confirmed',
-        description: 'Field inspection shift allocated for Delta Zone 1.',
-        time: '1 hour ago',
-        read: false,
-        type: 'success',
+        label: 'Leave requests management',
+        routeName: 'hr-attendance-leave',
+        params: { tab: 'leaves' },
+        icon: CalendarClock,
+        keywords: 'leave approve reject requests',
     },
-    {
-        id: 3,
-        title: 'Safety Audit Completed',
-        description: 'HR compliance audit logged 100% safety readiness.',
-        time: '3 hours ago',
-        read: false,
-        type: 'success',
-    },
-    {
-        id: 4,
-        title: 'Staffing Action Open',
-        description: 'Field officer dispatch requested for Northern Depot.',
-        time: 'Yesterday',
-        read: true,
-        type: 'warning',
-    },
-];
-
-const navigationShortcuts = [
-    { label: 'My HR dashboard', routeName: 'hr-dashboard', icon: UsersRound, category: 'Navigation' },
-    { label: 'HR & workforce management', routeName: 'hr-workforce', icon: UsersRound, category: 'Navigation' },
-    { label: 'My profile', routeName: 'hr-profile', icon: UserRound, category: 'Navigation' },
-    { label: 'HR settings', routeName: 'hr-settings', icon: Settings, category: 'Navigation' },
+    { label: 'My profile', routeName: 'hr-profile', params: {}, icon: UserRound, keywords: 'profile employment details' },
+    { label: 'HR settings & notifications', routeName: 'hr-settings', params: {}, icon: Settings, keywords: 'settings password photo preferences' },
 ];
 
 export default function WorkspaceHeader() {
-    const { auth } = usePage<SharedData>().props;
+    const { auth, hrWorkspace } = usePage<SharedData>().props;
     const systemName = import.meta.env.VITE_APP_NAME || 'Fertilization & Farmers Analytics';
+    const isHrRole = auth.user.role === 'hr' || auth.user.role === 'hr_employee';
 
     const [searchQuery, setSearchQuery] = useState('');
     const [isSearchOpen, setIsSearchOpen] = useState(false);
     const [isNotifOpen, setIsNotifOpen] = useState(false);
     const [isHelpOpen, setIsHelpOpen] = useState(false);
-    const [notifications, setNotifications] = useState<NotificationItem[]>(defaultNotifications);
+
+    const readStorageKey = `hr_read_notifications_${auth.user.id}`;
+    const [readIds, setReadIds] = useState<string[]>(() => {
+        if (typeof window === 'undefined') return [];
+        try {
+            const raw = localStorage.getItem(readStorageKey);
+            if (!raw) return [];
+            const parsed: unknown = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+        } catch {
+            return [];
+        }
+    });
 
     const searchRef = useRef<HTMLDivElement>(null);
     const notifRef = useRef<HTMLDivElement>(null);
+    const helpRef = useRef<HTMLDivElement>(null);
+
+    const notifications = (hrWorkspace?.notifications ?? []).map((n) => ({
+        ...n,
+        read: readIds.includes(n.id),
+    }));
 
     const unreadCount = notifications.filter((n) => !n.read).length;
 
-    // Close dropdowns on click outside
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
@@ -99,22 +86,72 @@ export default function WorkspaceHeader() {
             if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
                 setIsNotifOpen(false);
             }
+            if (helpRef.current && !helpRef.current.contains(event.target as Node)) {
+                setIsHelpOpen(false);
+            }
+        };
+        const handleEscape = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                setIsSearchOpen(false);
+                setIsNotifOpen(false);
+                setIsHelpOpen(false);
+            }
         };
         document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            document.removeEventListener('keydown', handleEscape);
+        };
     }, []);
 
+    const persistReadIds = (nextIds: string[]) => {
+        setReadIds(nextIds);
+        try {
+            localStorage.setItem(readStorageKey, JSON.stringify(nextIds));
+        } catch {
+            // Ignore storage errors
+        }
+    };
+
     const markAllRead = () => {
-        setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+        const allIds = Array.from(new Set([...readIds, ...notifications.map((n) => n.id)]));
+        persistReadIds(allIds);
     };
 
-    const toggleNotif = (id: number) => {
-        setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    const handleNotificationClick = (id: string, href?: string) => {
+        if (!readIds.includes(id)) {
+            persistReadIds([...readIds, id]);
+        }
+        setIsNotifOpen(false);
+        if (href) {
+            router.visit(href);
+        }
     };
 
-    const filteredNavigation = navigationShortcuts.filter((item) =>
-        item.label.toLowerCase().includes(searchQuery.toLowerCase()),
-    );
+    const term = searchQuery.trim().toLowerCase();
+
+    const filteredNavigation = isHrRole
+        ? hrNavigationShortcuts.filter(
+              (item) =>
+                  !term ||
+                  item.label.toLowerCase().includes(term) ||
+                  item.keywords.toLowerCase().includes(term),
+          )
+        : [];
+
+    const filteredEmployees = isHrRole
+        ? (hrWorkspace?.employees ?? [])
+              .filter(
+                  (emp) =>
+                      term.length > 0 &&
+                      (emp.name.toLowerCase().includes(term) ||
+                          emp.employee_code.toLowerCase().includes(term) ||
+                          (emp.department && emp.department.toLowerCase().includes(term)) ||
+                          (emp.position && emp.position.toLowerCase().includes(term))),
+              )
+              .slice(0, 5)
+        : [];
 
     const initials = auth.user.name
         ? auth.user.name
@@ -126,89 +163,128 @@ export default function WorkspaceHeader() {
         : 'HR';
 
     const { appearance, updateAppearance } = useAppearance();
+    const isDark =
+        appearance === 'dark' ||
+        (appearance === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
     const toggleTheme = () => {
-        updateAppearance(appearance === 'dark' ? 'light' : 'dark');
+        updateAppearance(isDark ? 'light' : 'dark');
+    };
+
+    const toggleMobileDrawer = () => {
+        window.dispatchEvent(new CustomEvent('workspace-mobile-nav-toggle'));
     };
 
     return (
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[#eaecf0] bg-white dark:bg-gray-900 dark:border-gray-800 px-4 sm:px-6 shadow-sm">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[#eaecf0] bg-white px-4 shadow-sm sm:px-6 dark:border-gray-800 dark:bg-gray-900">
             {/* Mobile menu toggle */}
             <button
                 type="button"
                 aria-label="Open navigation"
-                className="flex size-9 items-center justify-center rounded-md border border-[#d0d5dd] dark:border-gray-700 text-[#475467] dark:text-gray-300 lg:hidden hover:bg-[#f9fafb] dark:hover:bg-gray-800"
+                onClick={toggleMobileDrawer}
+                className="flex size-9 items-center justify-center rounded-md border border-[#d0d5dd] text-[#475467] hover:bg-[#f9fafb] lg:hidden dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
             >
                 <Menu className="size-4" />
             </button>
 
             {/* Brand Logo */}
-            <div className="flex items-center gap-2">
-                <span className="flex size-8 items-center justify-center rounded-md bg-[#0b6b4f] text-white">
+            <div className="flex min-w-0 items-center gap-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-[#0b6b4f] text-white">
                     <Leaf className="size-4" />
                 </span>
-                <span className="font-semibold text-sm sm:text-base text-[#101828] dark:text-white">{systemName}</span>
+                <span className="truncate text-sm font-semibold text-[#101828] sm:text-base dark:text-white">{systemName}</span>
             </div>
 
             {/* Global Search Bar with Live Results Dropdown */}
-            <div ref={searchRef} className="relative mx-auto hidden max-w-md flex-1 md:block">
-                <label className="relative block">
-                    <span className="sr-only">Search workspace</span>
-                    <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#98a2b3]" />
-                    <input
-                        value={searchQuery}
-                        onFocus={() => setIsSearchOpen(true)}
-                        onChange={(e) => {
-                            setSearchQuery(e.target.value);
-                            setIsSearchOpen(true);
-                        }}
-                        className="h-9 w-full rounded-md border border-[#eaecf0] dark:border-gray-700 bg-[#f9fafb] dark:bg-gray-800 dark:text-white pr-8 pl-9 text-sm outline-none placeholder:text-[#98a2b3] focus:border-[#175cd3] focus:bg-white dark:focus:bg-gray-900 focus:ring-2 focus:ring-[#175cd3]/15 transition-all"
-                        placeholder="Search workspace, employees, shifts, settings..."
-                    />
-                    {searchQuery && (
-                        <button
-                            type="button"
-                            onClick={() => setSearchQuery('')}
-                            className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#98a2b3] hover:text-[#344054]"
-                        >
-                            <X className="size-3.5" />
-                        </button>
-                    )}
-                </label>
+            {isHrRole && (
+                <div ref={searchRef} className="relative mx-auto hidden max-w-md flex-1 md:block">
+                    <label className="relative block">
+                        <span className="sr-only">Search workspace</span>
+                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#98a2b3] dark:text-gray-400" />
+                        <input
+                            value={searchQuery}
+                            onFocus={() => setIsSearchOpen(true)}
+                            onChange={(e) => {
+                                setSearchQuery(e.target.value);
+                                setIsSearchOpen(true);
+                            }}
+                            className="h-9 w-full rounded-md border border-[#eaecf0] bg-[#f9fafb] pr-8 pl-9 text-sm text-[#101828] transition-all outline-none placeholder:text-[#98a2b3] focus:border-[#175cd3] focus:bg-white focus:ring-2 focus:ring-[#175cd3]/15 dark:border-gray-700 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400 dark:focus:bg-gray-900"
+                            placeholder="Search employees, attendance, shifts, settings..."
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                aria-label="Clear search"
+                                onClick={() => setSearchQuery('')}
+                                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#98a2b3] hover:text-[#344054] dark:text-gray-400 dark:hover:text-gray-200"
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                        )}
+                    </label>
 
-                {/* Search Results Dropdown */}
-                {isSearchOpen && (
-                    <div className="absolute top-full left-0 mt-1.5 w-full rounded-lg border border-[#eaecf0] dark:border-gray-700 bg-white dark:bg-gray-900 p-2 shadow-xl z-50">
-                        <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[#98a2b3] uppercase">
-                            Workspace Shortcuts & Pages
-                        </div>
-                        <div className="space-y-1">
-                            {filteredNavigation.length === 0 ? (
-                                <div className="px-3 py-3 text-xs text-[#667085] dark:text-gray-400 text-center">
-                                    No pages found matching &quot;{searchQuery}&quot;
+                    {/* Search Results Dropdown */}
+                    {isSearchOpen && (
+                        <div className="absolute top-full left-0 z-50 mt-1.5 w-full rounded-lg border border-[#eaecf0] bg-white p-2 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+                            {filteredEmployees.length > 0 && (
+                                <div className="mb-2">
+                                    <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[#98a2b3] uppercase dark:text-gray-400">
+                                        Employees
+                                    </div>
+                                    <div className="space-y-1">
+                                        {filteredEmployees.map((emp) => (
+                                            <Link
+                                                key={emp.id}
+                                                href={`${route('hr-workforce')}?search=${encodeURIComponent(emp.employee_code)}`}
+                                                onClick={() => setIsSearchOpen(false)}
+                                                className="flex items-center justify-between rounded-md px-3 py-2 text-xs transition-colors hover:bg-[#eff4ff] dark:hover:bg-gray-800"
+                                            >
+                                                <div className="min-w-0">
+                                                    <p className="truncate font-semibold text-[#101828] dark:text-white">
+                                                        {emp.name} <span className="font-normal text-[#667085] dark:text-gray-400">({emp.employee_code})</span>
+                                                    </p>
+                                                    <p className="truncate text-[11px] text-[#667085] dark:text-gray-400">
+                                                        {emp.position || 'Staff'} · {emp.department || 'General'}
+                                                    </p>
+                                                </div>
+                                                <ChevronRight className="size-3.5 shrink-0 text-[#98a2b3]" />
+                                            </Link>
+                                        ))}
+                                    </div>
                                 </div>
-                            ) : (
-                                filteredNavigation.map(({ label, routeName, icon: Icon }) => (
-                                    <Link
-                                        key={routeName}
-                                        href={route(routeName)}
-                                        onClick={() => setIsSearchOpen(false)}
-                                        className="flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium text-[#344054] dark:text-gray-200 hover:bg-[#eff4ff] dark:hover:bg-gray-800 hover:text-[#175cd3] transition-colors"
-                                    >
-                                        <div className="flex items-center gap-2.5">
-                                            <span className="flex size-6 items-center justify-center rounded bg-[#f2f4f7] dark:bg-gray-800 text-[#475467] dark:text-gray-300">
-                                                <Icon className="size-3.5" />
-                                            </span>
-                                            <span>{label}</span>
-                                        </div>
-                                        <ChevronRight className="size-3.5 text-[#98a2b3]" />
-                                    </Link>
-                                ))
                             )}
+
+                            <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider text-[#98a2b3] uppercase dark:text-gray-400">
+                                Workspace Shortcuts &amp; Pages
+                            </div>
+                            <div className="space-y-1">
+                                {filteredNavigation.length === 0 && filteredEmployees.length === 0 ? (
+                                    <div className="px-3 py-3 text-center text-xs text-[#667085] dark:text-gray-400">
+                                        No results found matching &quot;{searchQuery}&quot;
+                                    </div>
+                                ) : (
+                                    filteredNavigation.map(({ label, routeName, params, icon: Icon }) => (
+                                        <Link
+                                            key={label}
+                                            href={route(routeName, params)}
+                                            onClick={() => setIsSearchOpen(false)}
+                                            className="flex items-center justify-between rounded-md px-3 py-2 text-xs font-medium text-[#344054] transition-colors hover:bg-[#eff4ff] hover:text-[#175cd3] dark:text-gray-200 dark:hover:bg-gray-800 dark:hover:text-blue-400"
+                                        >
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="flex size-6 items-center justify-center rounded bg-[#f2f4f7] text-[#475467] dark:bg-gray-800 dark:text-gray-300">
+                                                    <Icon className="size-3.5" />
+                                                </span>
+                                                <span>{label}</span>
+                                            </div>
+                                            <ChevronRight className="size-3.5 text-[#98a2b3]" />
+                                        </Link>
+                                    ))
+                                )}
+                            </div>
                         </div>
-                    </div>
-                )}
-            </div>
+                    )}
+                </div>
+            )}
 
             {/* Header Right Actions */}
             <div className="ml-auto flex items-center gap-2">
@@ -217,14 +293,10 @@ export default function WorkspaceHeader() {
                     type="button"
                     aria-label="Toggle dark mode"
                     onClick={toggleTheme}
-                    title={appearance === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                    className="flex size-9 items-center justify-center rounded-md border border-transparent text-[#475467] dark:text-gray-300 hover:bg-[#f2f4f7] dark:hover:bg-gray-800 transition-colors"
+                    title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                    className="flex size-9 items-center justify-center rounded-md border border-transparent text-[#475467] transition-colors hover:bg-[#f2f4f7] dark:text-gray-300 dark:hover:bg-gray-800"
                 >
-                    {appearance === 'dark' ? (
-                        <Sun className="size-4 text-amber-400" />
-                    ) : (
-                        <Moon className="size-4 text-[#475467]" />
-                    )}
+                    {isDark ? <Sun className="size-4 text-amber-400" /> : <Moon className="size-4 text-[#475467]" />}
                 </button>
 
                 {/* Working Notifications Dropdown */}
@@ -232,11 +304,14 @@ export default function WorkspaceHeader() {
                     <button
                         type="button"
                         aria-label="Notifications"
-                        onClick={() => setIsNotifOpen(!isNotifOpen)}
+                        onClick={() => {
+                            setIsNotifOpen(!isNotifOpen);
+                            setIsHelpOpen(false);
+                        }}
                         className={`relative flex size-9 items-center justify-center rounded-md border transition-colors ${
                             isNotifOpen
-                                ? 'border-[#175cd3] bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:border-gray-700 dark:text-blue-400'
-                                : 'border-transparent text-[#475467] dark:text-gray-300 hover:bg-[#f2f4f7] dark:hover:bg-gray-800'
+                                ? 'border-[#175cd3] bg-[#eff4ff] text-[#175cd3] dark:border-gray-700 dark:bg-gray-800 dark:text-blue-400'
+                                : 'border-transparent text-[#475467] hover:bg-[#f2f4f7] dark:text-gray-300 dark:hover:bg-gray-800'
                         }`}
                     >
                         <Bell className="size-4" />
@@ -247,12 +322,12 @@ export default function WorkspaceHeader() {
 
                     {/* Notifications Popover */}
                     {isNotifOpen && (
-                        <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-xl border border-[#eaecf0] dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl z-50 overflow-hidden">
-                            <div className="flex items-center justify-between border-b border-[#eaecf0] dark:border-gray-700 bg-[#f9fafb] dark:bg-gray-800 px-4 py-3">
+                        <div className="absolute top-full right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-[#eaecf0] bg-white shadow-2xl sm:w-96 dark:border-gray-700 dark:bg-gray-900">
+                            <div className="flex items-center justify-between border-b border-[#eaecf0] bg-[#f9fafb] px-4 py-3 dark:border-gray-700 dark:bg-gray-800">
                                 <div className="flex items-center gap-2">
                                     <h3 className="text-xs font-semibold text-[#101828] dark:text-white">Notifications</h3>
                                     {unreadCount > 0 && (
-                                        <span className="rounded-full bg-[#eff4ff] dark:bg-blue-950 px-2 py-0.5 text-[10px] font-bold text-[#175cd3] dark:text-blue-300">
+                                        <span className="rounded-full bg-[#eff4ff] px-2 py-0.5 text-[10px] font-bold text-[#175cd3] dark:bg-blue-950 dark:text-blue-300">
                                             {unreadCount} new
                                         </span>
                                     )}
@@ -261,91 +336,137 @@ export default function WorkspaceHeader() {
                                     <button
                                         type="button"
                                         onClick={markAllRead}
-                                        className="text-[11px] font-semibold text-[#175cd3] dark:text-blue-400 hover:underline flex items-center gap-1"
+                                        className="flex items-center gap-1 text-[11px] font-semibold text-[#175cd3] hover:underline dark:text-blue-400"
                                     >
                                         <Check className="size-3" /> Mark all read
                                     </button>
                                 )}
                             </div>
 
-                            <div className="max-h-80 overflow-y-auto divide-y divide-[#f2f4f7] dark:divide-gray-800">
-                                {notifications.map((n) => (
-                                    <div
-                                        key={n.id}
-                                        onClick={() => toggleNotif(n.id)}
-                                        className={`flex items-start gap-3 p-3 text-xs transition-colors cursor-pointer ${
-                                            n.read
-                                                ? 'bg-white dark:bg-gray-900 hover:bg-[#f9fafb] dark:hover:bg-gray-800/60'
-                                                : 'bg-[#eff4ff]/40 dark:bg-gray-800/80 hover:bg-[#eff4ff]/70 dark:hover:bg-gray-800'
-                                        }`}
-                                    >
-                                        <span
-                                            className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${
-                                                n.type === 'success'
-                                                    ? 'bg-[#ecfdf3] dark:bg-emerald-950/80 text-[#067647] dark:text-emerald-400'
-                                                    : n.type === 'warning'
-                                                    ? 'bg-[#fffaeb] dark:bg-amber-950/80 text-[#b54708] dark:text-amber-400'
-                                                    : 'bg-[#eff4ff] dark:bg-blue-950/80 text-[#175cd3] dark:text-blue-400'
+                            <div className="max-h-80 divide-y divide-[#f2f4f7] overflow-y-auto dark:divide-gray-800">
+                                {notifications.length === 0 ? (
+                                    <div className="p-6 text-center text-xs text-[#667085] dark:text-gray-400">
+                                        You&apos;re all caught up — no active notifications for your enabled alert preferences.
+                                    </div>
+                                ) : (
+                                    notifications.map((n) => (
+                                        <button
+                                            key={n.id}
+                                            type="button"
+                                            onClick={() => handleNotificationClick(n.id, n.href)}
+                                            className={`flex w-full cursor-pointer items-start gap-3 p-3 text-left text-xs transition-colors ${
+                                                n.read
+                                                    ? 'bg-white hover:bg-[#f9fafb] dark:bg-gray-900 dark:hover:bg-gray-800/60'
+                                                    : 'bg-[#eff4ff]/40 hover:bg-[#eff4ff]/70 dark:bg-gray-800/80 dark:hover:bg-gray-800'
                                             }`}
                                         >
-                                            {n.type === 'success' ? (
-                                                <CheckCircle2 className="size-3.5" />
-                                            ) : n.type === 'warning' ? (
-                                                <Activity className="size-3.5" />
-                                            ) : (
-                                                <ShieldCheck className="size-3.5" />
-                                            )}
-                                        </span>
-                                        <div className="flex-1 min-w-0">
-                                            <div className="flex items-center justify-between">
-                                                <p className={`font-semibold ${n.read ? 'text-[#344054] dark:text-gray-300' : 'text-[#101828] dark:text-white'}`}>
-                                                    {n.title}
-                                                </p>
-                                                <span className="text-[10px] text-[#98a2b3] dark:text-gray-400">{n.time}</span>
+                                            <span
+                                                className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${
+                                                    n.type === 'success'
+                                                        ? 'bg-[#ecfdf3] text-[#067647] dark:bg-emerald-950/80 dark:text-emerald-400'
+                                                        : n.type === 'warning'
+                                                          ? 'bg-[#fffaeb] text-[#b54708] dark:bg-amber-950/80 dark:text-amber-400'
+                                                          : 'bg-[#eff4ff] text-[#175cd3] dark:bg-blue-950/80 dark:text-blue-400'
+                                                }`}
+                                            >
+                                                {n.type === 'success' ? (
+                                                    <CheckCircle2 className="size-3.5" />
+                                                ) : n.type === 'warning' ? (
+                                                    <Activity className="size-3.5" />
+                                                ) : (
+                                                    <ShieldCheck className="size-3.5" />
+                                                )}
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p
+                                                        className={`truncate font-semibold ${
+                                                            n.read ? 'text-[#344054] dark:text-gray-300' : 'text-[#101828] dark:text-white'
+                                                        }`}
+                                                    >
+                                                        {n.title}
+                                                    </p>
+                                                    <span className="shrink-0 text-[10px] text-[#98a2b3] dark:text-gray-400">{n.time}</span>
+                                                </div>
+                                                <p className="mt-0.5 leading-4 text-[#667085] dark:text-gray-400">{n.description}</p>
                                             </div>
-                                            <p className="mt-0.5 leading-4 text-[#667085] dark:text-gray-400">{n.description}</p>
-                                        </div>
-                                    </div>
-                                ))}
+                                        </button>
+                                    ))
+                                )}
                             </div>
 
-                            <div className="border-t border-[#eaecf0] dark:border-gray-700 bg-[#f9fafb] dark:bg-gray-800 p-2 text-center">
-                                <Link
-                                    href={route('hr-workforce')}
-                                    onClick={() => setIsNotifOpen(false)}
-                                    className="text-xs font-medium text-[#175cd3] dark:text-blue-400 hover:underline"
-                                >
-                                    View HR activity log &rarr;
-                                </Link>
-                            </div>
+                            {isHrRole && (
+                                <div className="flex items-center justify-between border-t border-[#eaecf0] bg-[#f9fafb] px-4 py-2.5 dark:border-gray-700 dark:bg-gray-800">
+                                    <Link
+                                        href={route('hr-settings')}
+                                        onClick={() => setIsNotifOpen(false)}
+                                        className="text-xs font-medium text-[#667085] hover:underline dark:text-gray-300"
+                                    >
+                                        Alert settings
+                                    </Link>
+                                    <Link
+                                        href={route('hr-attendance-leave', { tab: 'attendance' })}
+                                        onClick={() => setIsNotifOpen(false)}
+                                        className="text-xs font-medium text-[#175cd3] hover:underline dark:text-blue-400"
+                                    >
+                                        Open Attendance &amp; Leave &rarr;
+                                    </Link>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
 
-                {/* Help Button */}
-                <button
-                    type="button"
-                    aria-label="Help"
-                    onClick={() => setIsHelpOpen(!isHelpOpen)}
-                    className="hidden size-9 items-center justify-center rounded-md border border-transparent text-[#475467] dark:text-gray-300 hover:bg-[#f2f4f7] dark:hover:bg-gray-800 sm:flex"
-                >
-                    <CircleHelp className="size-4" />
-                </button>
+                {/* Help Button & Popover */}
+                <div ref={helpRef} className="relative hidden sm:block">
+                    <button
+                        type="button"
+                        aria-label="Help"
+                        onClick={() => {
+                            setIsHelpOpen(!isHelpOpen);
+                            setIsNotifOpen(false);
+                        }}
+                        className={`flex size-9 items-center justify-center rounded-md border transition-colors ${
+                            isHelpOpen
+                                ? 'border-[#175cd3] bg-[#eff4ff] text-[#175cd3] dark:border-gray-700 dark:bg-gray-800 dark:text-blue-400'
+                                : 'border-transparent text-[#475467] hover:bg-[#f2f4f7] dark:text-gray-300 dark:hover:bg-gray-800'
+                        }`}
+                    >
+                        <CircleHelp className="size-4" />
+                    </button>
+
+                    {isHelpOpen && (
+                        <div className="absolute top-full right-0 z-50 mt-2 w-80 rounded-xl border border-[#eaecf0] bg-white p-4 text-xs shadow-2xl dark:border-gray-700 dark:bg-gray-900">
+                            <h3 className="font-semibold text-[#101828] dark:text-white">HR Workspace Quick Guide</h3>
+                            <ul className="mt-2.5 space-y-2 leading-5 text-[#475467] dark:text-gray-300">
+                                <li>
+                                    <strong className="text-[#101828] dark:text-white">Automated Attendance:</strong> Use{' '}
+                                    <em>Auto-record from schedule</em> in Attendance &amp; Leave to generate daily logs from shifts and approved
+                                    leave.
+                                </li>
+                                <li>
+                                    <strong className="text-[#101828] dark:text-white">Live Clock In/Out:</strong> Employees and HR can stamp live check-in
+                                    and check-out times in one click.
+                                </li>
+                                <li>
+                                    <strong className="text-[#101828] dark:text-white">Notification Control:</strong> Manage which HR alerts appear in
+                                    Settings &rarr; Notification preferences.
+                                </li>
+                            </ul>
+                        </div>
+                    )}
+                </div>
 
                 {/* User Avatar */}
                 <Link
-                    href={route('hr-profile')}
-                    className="flex items-center gap-2 rounded-full p-0.5 hover:ring-2 hover:ring-[#175cd3]/30 transition-all"
+                    href={isHrRole ? route('hr-profile') : route('employee-settings')}
+                    className="flex items-center gap-2 rounded-full p-0.5 transition-all hover:ring-2 hover:ring-[#175cd3]/30"
                     title="View My Profile"
                 >
                     {auth.user.avatar ? (
-                        <img
-                            src={auth.user.avatar}
-                            alt={auth.user.name}
-                            className="size-8 rounded-full object-cover ring-2 ring-[#067647]"
-                        />
+                        <img src={auth.user.avatar} alt={auth.user.name} className="size-8 rounded-full object-cover ring-2 ring-[#067647]" />
                     ) : (
-                        <div className="flex size-8 items-center justify-center rounded-full bg-[#d1fadf] text-xs font-semibold text-[#067647]">
+                        <div className="flex size-8 items-center justify-center rounded-full bg-[#d1fadf] text-xs font-semibold text-[#067647] dark:bg-emerald-950 dark:text-emerald-300">
                             {initials}
                         </div>
                     )}
@@ -354,4 +475,3 @@ export default function WorkspaceHeader() {
         </header>
     );
 }
-

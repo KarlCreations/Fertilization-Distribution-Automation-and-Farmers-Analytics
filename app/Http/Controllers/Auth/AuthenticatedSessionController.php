@@ -62,6 +62,7 @@ class AuthenticatedSessionController extends Controller
     private function dashboardRouteFor(Request $request): string
     {
         return match ($request->user()?->role) {
+            null => route('profile.edit', absolute: false),
             'subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff' => route('farmer-management-dashboard', absolute: false),
             'inventory', 'inventory_staff' => route('inventory-dashboard', absolute: false),
             'sales', 'sales_staff' => route('sales-dashboard', absolute: false),

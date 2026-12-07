@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarClock, LayoutDashboard, LogOut, Package, Settings, Sprout, Truck, UserCog, UserRound, UsersRound, WalletCards } from 'lucide-react';
+import { CalendarClock, LayoutDashboard, LogOut, Package, Settings, Sprout, Truck, UserCog, UserRound, UsersRound, WalletCards, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { type SharedData } from '@/types';
 
@@ -76,13 +77,16 @@ const workspaceLinks = [
     },
 ];
 
-export default function WorkspaceSidebar() {
-    const { auth } = usePage<SharedData>().props;
-    const visibleLinks = workspaceLinks.filter(({ roles }) => roles.includes(String(auth.user.role)));
-
+function SidebarContent({
+    visibleLinks,
+    onNavigate,
+}: {
+    visibleLinks: typeof workspaceLinks;
+    onNavigate?: () => void;
+}) {
     return (
-        <aside className="hidden min-h-[calc(100vh-4rem)] border-r border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-3 lg:block">
-            <p className="px-3 pt-3 pb-2 text-[10px] font-semibold tracking-[0.12em] text-[#98a2b3] dark:text-gray-400 uppercase">Workspace</p>
+        <>
+            <p className="px-3 pt-3 pb-2 text-[10px] font-semibold tracking-[0.12em] text-[#98a2b3] uppercase dark:text-gray-400">Workspace</p>
             <nav className="grid gap-1" aria-label="Primary navigation">
                 {visibleLinks.map(({ label, icon: Icon, routeName }) => {
                     const active = route().current(routeName);
@@ -91,29 +95,78 @@ export default function WorkspaceSidebar() {
                         <Link
                             key={routeName}
                             href={route(routeName)}
+                            onClick={onNavigate}
                             className={`flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors ${
                                 active
-                                    ? 'bg-[#eff4ff] dark:bg-gray-800 text-[#175cd3] dark:text-blue-400 font-semibold'
-                                    : 'text-[#475467] dark:text-gray-300 hover:bg-[#f9fafb] dark:hover:bg-gray-800/60 hover:text-[#101828] dark:hover:text-white'
+                                    ? 'bg-[#eff4ff] font-semibold text-[#175cd3] dark:bg-gray-800 dark:text-blue-400'
+                                    : 'text-[#475467] hover:bg-[#f9fafb] hover:text-[#101828] dark:text-gray-300 dark:hover:bg-gray-800/60 dark:hover:text-white'
                             }`}
                         >
-                            <Icon className="size-4" />
+                            <Icon className="size-4 shrink-0" />
                             {label}
                         </Link>
                     );
                 })}
             </nav>
-            <div className="mt-7 border-t border-[#eaecf0] dark:border-gray-800 pt-5">
+            <div className="mt-7 border-t border-[#eaecf0] pt-5 dark:border-gray-800">
                 <Link
                     href={route('logout')}
                     method="post"
                     as="button"
-                    className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] dark:text-gray-300 hover:bg-[#f9fafb] dark:hover:bg-gray-800/60 hover:text-[#101828] dark:hover:text-white transition-colors"
+                    onClick={onNavigate}
+                    className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] transition-colors hover:bg-[#f9fafb] hover:text-[#101828] dark:text-gray-300 dark:hover:bg-gray-800/60 dark:hover:text-white"
                 >
-                    <LogOut className="size-4" />
+                    <LogOut className="size-4 shrink-0" />
                     Sign out
                 </Link>
             </div>
-        </aside>
+        </>
+    );
+}
+
+export default function WorkspaceSidebar() {
+    const { auth } = usePage<SharedData>().props;
+    const visibleLinks = workspaceLinks.filter(({ roles }) => roles.includes(String(auth.user.role)));
+    const [mobileOpen, setMobileOpen] = useState(false);
+
+    useEffect(() => {
+        const toggleHandler = () => setMobileOpen((prev) => !prev);
+        const keyHandler = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setMobileOpen(false);
+        };
+        window.addEventListener('workspace-mobile-nav-toggle', toggleHandler);
+        window.addEventListener('keydown', keyHandler);
+        return () => {
+            window.removeEventListener('workspace-mobile-nav-toggle', toggleHandler);
+            window.removeEventListener('keydown', keyHandler);
+        };
+    }, []);
+
+    return (
+        <>
+            <aside className="hidden min-h-[calc(100vh-4rem)] border-r border-[#eaecf0] bg-white p-3 lg:block dark:border-gray-800 dark:bg-gray-900">
+                <SidebarContent visibleLinks={visibleLinks} />
+            </aside>
+
+            {mobileOpen && (
+                <div className="fixed inset-0 z-50 flex lg:hidden">
+                    <div className="fixed inset-0 bg-black/50" onClick={() => setMobileOpen(false)} aria-hidden="true" />
+                    <aside className="relative z-10 flex w-64 max-w-[80vw] flex-col overflow-y-auto border-r border-[#eaecf0] bg-white p-4 shadow-xl dark:border-gray-800 dark:bg-gray-900">
+                        <div className="mb-2 flex items-center justify-between px-2">
+                            <span className="text-xs font-semibold tracking-wider text-[#667085] uppercase dark:text-gray-400">Navigation</span>
+                            <button
+                                type="button"
+                                aria-label="Close navigation"
+                                onClick={() => setMobileOpen(false)}
+                                className="rounded-md p-1 text-[#667085] hover:bg-[#f2f4f7] hover:text-[#101828] dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </div>
+                        <SidebarContent visibleLinks={visibleLinks} onNavigate={() => setMobileOpen(false)} />
+                    </aside>
+                </div>
+            )}
+        </>
     );
 }
