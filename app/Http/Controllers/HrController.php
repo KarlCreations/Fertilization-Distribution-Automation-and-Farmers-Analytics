@@ -10,6 +10,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
@@ -841,7 +842,9 @@ class HrController extends Controller
     private function settingsResponse(string $routePrefix): Response
     {
         $user = auth()->user();
-        $notifPrefs = DB::table('hr_notification_preferences')->where('user_id', $user->id)->first();
+        $notifPrefs = Schema::hasTable('hr_notification_preferences')
+            ? DB::table('hr_notification_preferences')->where('user_id', $user->id)->first()
+            : null;
         $profile = $this->profilePayload();
 
         if (! $notifPrefs) {

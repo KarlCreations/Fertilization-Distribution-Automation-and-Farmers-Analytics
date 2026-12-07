@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -87,24 +88,26 @@ class FieldActivityController extends Controller
                 'erp_employees.is_active',
             ]);
 
-        $editRequests = DB::table('erp_field_activity_edit_requests')
-            ->join('users', 'users.id', '=', 'erp_field_activity_edit_requests.requested_by')
-            ->when(
-                ! in_array($request->user()->role, ['subsidy', 'subsidy_staff', 'field_operations'], true),
-                fn ($query) => $query->where('erp_field_activity_edit_requests.requested_by', $request->user()->id),
-            )
-            ->latest('erp_field_activity_edit_requests.id')
-            ->limit(100)
-            ->get([
-                'erp_field_activity_edit_requests.id',
-                'erp_field_activity_edit_requests.activity_id',
-                'erp_field_activity_edit_requests.inspection_notes',
-                'erp_field_activity_edit_requests.result',
-                'erp_field_activity_edit_requests.season_progress',
-                'erp_field_activity_edit_requests.status',
-                'erp_field_activity_edit_requests.requested_by',
-                'users.name as requested_by_name',
-            ]);
+        $editRequests = Schema::hasTable('erp_field_activity_edit_requests')
+            ? DB::table('erp_field_activity_edit_requests')
+                ->join('users', 'users.id', '=', 'erp_field_activity_edit_requests.requested_by')
+                ->when(
+                    ! in_array($request->user()->role, ['subsidy', 'subsidy_staff', 'field_operations'], true),
+                    fn ($query) => $query->where('erp_field_activity_edit_requests.requested_by', $request->user()->id),
+                )
+                ->latest('erp_field_activity_edit_requests.id')
+                ->limit(100)
+                ->get([
+                    'erp_field_activity_edit_requests.id',
+                    'erp_field_activity_edit_requests.activity_id',
+                    'erp_field_activity_edit_requests.inspection_notes',
+                    'erp_field_activity_edit_requests.result',
+                    'erp_field_activity_edit_requests.season_progress',
+                    'erp_field_activity_edit_requests.status',
+                    'erp_field_activity_edit_requests.requested_by',
+                    'users.name as requested_by_name',
+                ])
+            : collect();
 
         return Inertia::render('field-activities', [
             'activities' => $activities,

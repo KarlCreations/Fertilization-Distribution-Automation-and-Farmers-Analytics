@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class WorkspaceNotificationFeed
@@ -17,7 +18,7 @@ class WorkspaceNotificationFeed
      */
     public function forUser(?User $user): array
     {
-        if ($user === null) {
+        if ($user === null || ! Schema::hasTable('erp_notification_reads')) {
             return ['unreadCount' => 0, 'items' => []];
         }
 

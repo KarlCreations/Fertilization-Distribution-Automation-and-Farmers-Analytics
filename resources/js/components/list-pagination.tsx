@@ -5,7 +5,9 @@ type ListPaginationProps = {
     onPageChange: (page: number) => void;
 };
 
-export default function ListPagination({ total, page, pageSize = 20, onPageChange }: ListPaginationProps) {
+export const DEFAULT_PAGE_SIZE = 20;
+
+export default function ListPagination({ total, page, pageSize = DEFAULT_PAGE_SIZE, onPageChange }: ListPaginationProps) {
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
     if (totalPages <= 1) {
