@@ -15,5 +15,10 @@ test('new users can register', function () {
     ]);
 
     $this->assertAuthenticated();
-    $response->assertRedirect(route('dashboard', absolute: false));
+    $response->assertRedirect(route('profile.edit', absolute: false));
+    $this->assertDatabaseHas('users', [
+        'email' => 'test@example.com',
+        'role' => null,
+    ]);
+    $this->get('/dashboard')->assertForbidden();
 });

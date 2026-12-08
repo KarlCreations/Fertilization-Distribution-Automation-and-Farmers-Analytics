@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { models, Report, service } from 'powerbi-client';
 import { PowerBIEmbed } from 'powerbi-client-react';
 
+type ReportEmbedConfig = models.IReportEmbedConfiguration & {
+    pageView?: 'fitToWidth' | 'oneColumn' | 'actualSize';
+};
+
 export default function PowerBiReport({ title = 'Power BI report' }: { title?: string }) {
     const reportRef = useRef<Report | null>(null);
-    const [config, setConfig] = useState<models.IReportEmbedConfiguration | null>(null);
+    const [config, setConfig] = useState<ReportEmbedConfig | null>(null);
     const [message, setMessage] = useState('Loading Power BI report…');
 
     useEffect(() => {
@@ -41,7 +45,7 @@ export default function PowerBiReport({ title = 'Power BI report' }: { title?: s
                 embedConfig={config}
                 eventHandlers={new Map([
                     ['loaded', () => setMessage('')],
-                    ['error', (event?: service.ICustomEvent<models.IError>) => setMessage(event?.detail?.message || 'Power BI report failed to load.')],
+                    ['error', (event?: service.ICustomEvent<{ message?: string }>) => setMessage(event?.detail?.message || 'Power BI report failed to load.')],
                 ])}
                 getEmbeddedComponent={(embeddedReport) => {
                     reportRef.current = embeddedReport as Report;

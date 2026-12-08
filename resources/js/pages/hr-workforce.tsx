@@ -165,6 +165,14 @@ type Zone = {
     staff_count: number;
 };
 
+type DepartmentSummary = {
+    department: string | null;
+    total: number;
+    active: number;
+};
+
+type EmployeeSortKey = 'name' | 'employee_code' | 'department' | 'position' | 'status';
+
 type Depot = {
     id: number;
     name: string;
@@ -194,6 +202,7 @@ type TimelineEvent = {
 export default function HrWorkforce({
     workforceMetrics,
     employees = [],
+    departmentBreakdown = [],
     zones = [],
     depots = [],
     shifts = [],
@@ -201,6 +210,7 @@ export default function HrWorkforce({
 }: {
     workforceMetrics: WorkforceMetrics;
     employees: Employee[];
+    departmentBreakdown: DepartmentSummary[];
     zones: Zone[];
     depots: Depot[];
     shifts: Shift[];
@@ -211,11 +221,16 @@ export default function HrWorkforce({
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
 
     // Search and Filter State
-    const [searchTerm, setSearchTerm] = useState('');
+    const [searchTerm, setSearchTerm] = useState(() => {
+        if (typeof window === 'undefined') return '';
+        return new URLSearchParams(window.location.search).get('search') ?? '';
+    });
     const [departmentFilter, setDepartmentFilter] = useState('ALL');
     const [assignmentFilter, setAssignmentFilter] = useState('ALL');
     const [zoneFilter, setZoneFilter] = useState('ALL');
     const [depotFilter, setDepotFilter] = useState('ALL');
+    const [sortKey, setSortKey] = useState<EmployeeSortKey>('name');
+    const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
     const [employeesPage, setEmployeesPage] = useState(1);
     const [zonesPage, setZonesPage] = useState(1);
 
@@ -227,17 +242,20 @@ export default function HrWorkforce({
     const [confirmToggleEmployee, setConfirmToggleEmployee] = useState<Employee | null>(null);
 
     // Form for Add Employee
+    const generateEmployeeCode = () => `EMP-HR-${Math.floor(100 + Math.random() * 900)}`;
+
     const {
         data: addData,
         setData: setAddData,
         post: postAdd,
         processing: addProcessing,
         reset: resetAdd,
+        clearErrors: clearAddErrors,
         errors: addErrors,
     } = useForm({
         name: '',
         email: '',
-        employee_code: `EMP-HR-${Math.floor(100 + Math.random() * 900)}`,
+        employee_code: generateEmployeeCode(),
         department: 'Field Operations',
         position: 'Field Inspection Officer',
         zone_id: '',
@@ -251,6 +269,7 @@ export default function HrWorkforce({
         setData: setEditData,
         post: postEdit,
         processing: editProcessing,
+        errors: editErrors,
     } = useForm({
         department: '',
         position: '',
@@ -266,6 +285,7 @@ export default function HrWorkforce({
         post: postShift,
         processing: shiftProcessing,
         reset: resetShift,
+        errors: shiftErrors,
     } = useForm({
         employee_id: '',
         shift_type: 'morning',
@@ -280,6 +300,7 @@ export default function HrWorkforce({
             onSuccess: () => {
                 setShowAddModal(false);
                 resetAdd();
+                setAddData('employee_code', generateEmployeeCode());
             },
         });
     };
@@ -341,9 +362,22 @@ export default function HrWorkforce({
         return matchesSearch && matchesDept && matchesAssignment && matchesZone && matchesDepot;
     });
 
-    const departments = Array.from(new Set(employees.map((emp) => emp.department).filter((dept): dept is string => Boolean(dept)))).sort((a, b) =>
-        a.localeCompare(b),
-    );
+    const sortedEmployees = [...filteredEmployees].sort((first, second) => {
+        const comparison =
+            sortKey === 'status'
+                ? Number(second.is_active) - Number(first.is_active)
+                : String(first[sortKey] ?? '').localeCompare(String(second[sortKey] ?? ''), undefined, {
+                      numeric: true,
+                      sensitivity: 'base',
+                  });
+
+        return sortDirection === 'asc' ? comparison : -comparison;
+    });
+
+    const departments = Array.from(
+        new Set(employees.map((emp) => emp.department).filter((dept): dept is string => Boolean(dept))),
+    ).sort((a, b) => a.localeCompare(b));
+    const largestDepartment = Math.max(...departmentBreakdown.map((department) => department.total), 1);
 
     const formatAction = (action: string) => {
         const words = action.replace(/_/g, ' ').toLowerCase();
@@ -402,6 +436,19 @@ export default function HrWorkforce({
                 <div className="lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
                     <WorkspaceSidebar />
                     <main className="min-w-0 p-4 sm:p-6 lg:p-8">
+                        {flash?.success && (
+                            <div className="mb-4 flex items-center gap-2 rounded-md border border-[#abefc6] bg-[#ecfdf3] p-4 text-sm font-medium text-[#067647]">
+                                <CheckCircle2 className="size-5 shrink-0" />
+                                <span>{flash.success}</span>
+                            </div>
+                        )}
+                        {flash?.error && (
+                            <div className="mb-4 flex items-center gap-2 rounded-md border border-[#fecdca] bg-[#fef3f2] p-4 text-sm font-medium text-[#b42318]">
+                                <CircleHelp className="size-5 shrink-0" />
+                                <span>{flash.error}</span>
+                            </div>
+                        )}
+
                         <div className="mb-7 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
                             <div>
                                 <div className="mb-2 flex gap-2 text-xs font-medium text-[#667085]">
@@ -466,6 +513,10 @@ export default function HrWorkforce({
                                 </article>
                             ))}
                         </section>
+
+                        <div className="mt-4">
+                            <PowerBiReport title="HR workforce analytics" />
+                        </div>
 
                         <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
                             {/* Employee Roster Table */}
@@ -534,9 +585,62 @@ export default function HrWorkforce({
                                                     </option>
                                                 ))}
                                             </select>
+                                            <select
+                                                value={sortKey}
+                                                onChange={(e) => setSortKey(e.target.value as EmployeeSortKey)}
+                                                aria-label="Sort employees by"
+                                                className="h-8 rounded-md bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none border border-transparent"
+                                            >
+                                                <option value="name">Sort: name</option>
+                                                <option value="employee_code">Sort: employee ID</option>
+                                                <option value="department">Sort: department</option>
+                                                <option value="position">Sort: position</option>
+                                                <option value="status">Sort: status</option>
+                                            </select>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSortDirection((direction) => (direction === 'asc' ? 'desc' : 'asc'))}
+                                                aria-label={`Sort ${sortDirection === 'asc' ? 'descending' : 'ascending'}`}
+                                                className="h-8 rounded-md border border-[#d0d5dd] px-2.5 text-xs font-medium text-[#475467] hover:bg-[#f9fafb]"
+                                            >
+                                                {sortDirection === 'asc' ? 'Asc' : 'Desc'}
+                                            </button>
+                                            {(searchTerm ||
+                                                departmentFilter !== 'ALL' ||
+                                                assignmentFilter !== 'ALL' ||
+                                                zoneFilter !== 'ALL' ||
+                                                depotFilter !== 'ALL') && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setSearchTerm('');
+                                                        setDepartmentFilter('ALL');
+                                                        setAssignmentFilter('ALL');
+                                                        setZoneFilter('ALL');
+                                                        setDepotFilter('ALL');
+                                                    }}
+                                                    className="h-8 rounded-md border border-[#d0d5dd] px-2.5 text-xs font-medium text-[#475467] hover:bg-[#f9fafb]"
+                                                >
+                                                    Clear
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
+                                    <div className="px-5 pb-3 text-[11px] text-[#667085]">
+                                        Showing {filteredEmployees.length} of {employees.length} employees
+                                    </div>
 
+                                    {sortedEmployees.length === 0 && (
+                                        <div className="px-5 pb-5 md:hidden">
+                                            <EmptyState
+                                                title="No employee records found"
+                                                description="Try adjusting your search criteria or add a new employee."
+                                                className="h-36"
+                                            />
+                                        </div>
+                                    )}
+
+                                    <div className="hidden overflow-x-auto md:block">
                                     <div className="max-h-[620px] overflow-auto">
                                         <table className="w-full min-w-[760px] text-left">
                                             <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
@@ -655,11 +759,128 @@ export default function HrWorkforce({
                                         </table>
                                         <ListPagination total={filteredEmployees.length} page={employeesPage} onPageChange={setEmployeesPage} />
                                     </div>
+
+                                    <div className="grid gap-3 px-4 pb-4 md:hidden">
+                                        {sortedEmployees.map((employee) => (
+                                            <article key={employee.id} className="rounded-md border border-[#eaecf0] bg-white p-4">
+                                                <div className="flex items-start gap-3">
+                                                    {employee.profile_photo_path ? (
+                                                        <img
+                                                            src={photoUrl(employee.profile_photo_path) ?? ''}
+                                                            alt=""
+                                                            className="size-10 shrink-0 rounded-full object-cover"
+                                                        />
+                                                    ) : (
+                                                        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#eff4ff] text-xs font-semibold text-[#175cd3]">
+                                                            {initials(employee.name)}
+                                                        </span>
+                                                    )}
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <div className="min-w-0">
+                                                                <p className="truncate text-sm font-semibold text-[#101828]">{employee.name}</p>
+                                                                <p className="mt-1 text-xs text-[#667085]">{employee.employee_code}</p>
+                                                            </div>
+                                                            <span
+                                                                className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-medium ${
+                                                                    employee.is_active ? 'bg-[#ecfdf3] text-[#067647]' : 'bg-[#f2f4f7] text-[#667085]'
+                                                                }`}
+                                                            >
+                                                                {employee.is_active ? 'Active' : 'Inactive'}
+                                                            </span>
+                                                        </div>
+                                                        <p className="mt-3 text-xs font-medium text-[#344054]">{employee.position || 'Unassigned position'}</p>
+                                                        <p className="mt-1 text-xs text-[#667085]">{employee.department || 'Unassigned department'}</p>
+                                                        <p className="mt-1 text-xs text-[#667085]">
+                                                            {employee.zone_name || 'No zone assigned'} · {employee.depot_name || 'No depot assigned'}
+                                                        </p>
+                                                        <p className="mt-1 break-all text-xs text-[#98a2b3]">{employee.email}</p>
+                                                        <div className="mt-4 flex flex-wrap gap-4 border-t border-[#eaecf0] pt-3">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setViewingEmployee(employee)}
+                                                                className="flex items-center gap-1 text-xs font-semibold text-[#475467] hover:underline"
+                                                            >
+                                                                <Eye className="size-3.5" /> View
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditModal(employee)}
+                                                                className="flex items-center gap-1 text-xs font-semibold text-[#175cd3] hover:underline"
+                                                            >
+                                                                <Edit3 className="size-3.5" /> Edit
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setConfirmToggleEmployee(employee)}
+                                                                className={`flex items-center gap-1 text-xs font-semibold hover:underline ${
+                                                                    employee.is_active ? 'text-[#b42318]' : 'text-[#067647]'
+                                                                }`}
+                                                            >
+                                                                {employee.is_active ? (
+                                                                    <>
+                                                                        <UserMinus className="size-3.5" /> Deactivate
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <UserCheck className="size-3.5" /> Reactivate
+                                                                    </>
+                                                                )}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </article>
+                                        ))}
+                                    </div>
                                 </Panel>
                             </div>
 
                             {/* Sidebar Widgets */}
                             <aside className="grid content-start gap-4">
+                                <Panel title="Department overview" icon={UsersRound}>
+                                    <div className="space-y-4 px-5 pb-5">
+                                        {departmentBreakdown.length === 0 ? (
+                                            <EmptyState
+                                                title="No departments yet"
+                                                description="Department staffing will appear here when employee records are added."
+                                                className="h-32"
+                                            />
+                                        ) : (
+                                            departmentBreakdown.map((department) => {
+                                                const inactiveCount = department.total - department.active;
+
+                                                return (
+                                                    <div key={department.department ?? 'unassigned'} className="space-y-2">
+                                                        <div className="flex items-center justify-between gap-3 text-xs">
+                                                            <span className="truncate font-medium text-[#344054]">
+                                                                {department.department || 'Unassigned'}
+                                                            </span>
+                                                            <span className="shrink-0 text-[#667085]">
+                                                                {department.active} active / {department.total}
+                                                            </span>
+                                                        </div>
+                                                        <div
+                                                            className="flex h-2 overflow-hidden rounded-full bg-[#f2f4f7]"
+                                                            role="img"
+                                                            aria-label={`${department.department || 'Unassigned'}: ${department.active} active and ${inactiveCount} inactive employees`}
+                                                        >
+                                                            <span
+                                                                className="h-full bg-[#175cd3]"
+                                                                style={{ width: `${(department.active / largestDepartment) * 100}%` }}
+                                                            />
+                                                            <span
+                                                                className="h-full bg-[#d0d5dd]"
+                                                                style={{ width: `${(inactiveCount / largestDepartment) * 100}%` }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+                                </Panel>
+
                                 <Panel title="Regional coverage & shifts" icon={MapPinned}>
                                     <div className="space-y-3 px-5 pb-5">
                                         <div
@@ -791,6 +1012,7 @@ export default function HrWorkforce({
                                     placeholder="e.g. John Doe"
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 />
+                                {addErrors.name && <p className="mt-1 text-xs text-red-600">{addErrors.name}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Email Address</label>
@@ -804,6 +1026,17 @@ export default function HrWorkforce({
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 />
                                 {addErrors.email && <p className="mt-1 text-xs text-red-600">{addErrors.email}</p>}
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-[#344054]">Employee Code</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={addData.employee_code}
+                                    onChange={(e) => setAddData('employee_code', e.target.value)}
+                                    className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
+                                />
+                                {addErrors.employee_code && <p className="mt-1 text-xs text-red-600">{addErrors.employee_code}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Department</label>
@@ -916,6 +1149,7 @@ export default function HrWorkforce({
                                     onChange={(e) => setEditData('department', e.target.value)}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 />
+                                {editErrors.department && <p className="mt-1 text-xs text-red-600">{editErrors.department}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Position</label>
@@ -925,6 +1159,7 @@ export default function HrWorkforce({
                                     onChange={(e) => setEditData('position', e.target.value)}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 />
+                                {editErrors.position && <p className="mt-1 text-xs text-red-600">{editErrors.position}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Zone</label>
@@ -1243,6 +1478,7 @@ export default function HrWorkforce({
                                         </option>
                                     ))}
                                 </select>
+                                {shiftErrors.employee_id && <p className="mt-1 text-xs text-red-600">{shiftErrors.employee_id}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Shift Type</label>
@@ -1251,7 +1487,7 @@ export default function HrWorkforce({
                                     onChange={(e) => setShiftData('shift_type', e.target.value)}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 >
-                                    <option value="morning">Morning Shift (08:00 - 16:00)</option>
+                                    <option value="morning">Morning Shift (08:00 - 17:00)</option>
                                     <option value="afternoon">Afternoon Shift (16:00 - 00:00)</option>
                                     <option value="night">Night Shift (00:00 - 08:00)</option>
                                     <option value="field_duty">Field Duty / Inspection</option>

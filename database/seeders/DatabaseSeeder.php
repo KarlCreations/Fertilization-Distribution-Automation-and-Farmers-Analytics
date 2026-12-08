@@ -13,11 +13,18 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        User::query()->updateOrCreate(['email' => 'test@example.com'], [
+        if (! app()->environment('local')) {
+            $this->command?->warn('Demo and sample account seeders only run in the local environment.');
+
+            return;
+        }
+
+        User::factory()->create([
             'name' => 'Test User',
             'password' => Hash::make('password'),
         ]);
 
+        $this->call(DemoAccountsSeeder::class);
         $this->call(SyntheticDatasetSeeder::class);
         $this->call(DevelopmentQuickAccessSeeder::class);
     }

@@ -12,6 +12,12 @@ class EmployeeSampleDataSeeder extends Seeder
      */
     public function run(): void
     {
+        if (! app()->environment('local')) {
+            $this->command?->warn('Employee sample data is only seeded in the local environment.');
+
+            return;
+        }
+
         $now = now();
         $assignments = [
             'executive' => ['department' => 'Executive Office', 'position' => 'Operations Director', 'zone' => 1, 'depot' => 1],

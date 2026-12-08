@@ -1,3 +1,4 @@
+import { Head, usePage } from '@inertiajs/react';
 import { Head, usePage, usePoll } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import {
@@ -5,6 +6,11 @@ import {
     Building2,
     ClipboardList,
     Download,
+    FileCheck2,
+    Gauge,
+    Leaf,
+    MapPin,
+    Menu,
     LayoutDashboard,
     Leaf,
     MapPin,
@@ -12,12 +18,9 @@ import {
     Radio,
     ReceiptText,
     Search,
-    Settings,
     ShieldCheck,
     SlidersHorizontal,
-    Sprout,
     Truck,
-    UsersRound,
     WalletCards,
     Warehouse,
     LogOut,

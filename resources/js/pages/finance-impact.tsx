@@ -1,3 +1,4 @@
+import { Head, usePage } from '@inertiajs/react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     BadgeDollarSign,
@@ -8,6 +9,10 @@ import {
     Database,
     FileDown,
     FileText,
+    Landmark,
+    Leaf,
+    Menu,
+    Play,
     LayoutDashboard,
     Landmark,
     Leaf,
@@ -15,8 +20,8 @@ import {
     Plus,
     ReceiptText,
     Search,
-    Settings,
     ShieldCheck,
+    Sparkles,
     WalletCards,
     CircleDollarSign,
 } from 'lucide-react';

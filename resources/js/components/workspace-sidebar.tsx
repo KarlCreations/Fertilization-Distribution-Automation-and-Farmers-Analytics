@@ -1,4 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
+import { CalendarClock, LayoutDashboard, LogOut, Package, Settings, Sprout, Truck, UserCog, UserRound, UsersRound, WalletCards, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import {
     ClipboardCheck,
     ClipboardList,

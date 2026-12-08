@@ -9,6 +9,12 @@ class AttendanceAndLeaveSeeder extends Seeder
 {
     public function run(): void
     {
+        if (! app()->environment('local')) {
+            $this->command?->warn('Attendance and leave sample data is only seeded in the local environment.');
+
+            return;
+        }
+
         $now = now();
         $employees = DB::table('erp_employees')->get();
 

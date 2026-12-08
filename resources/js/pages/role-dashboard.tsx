@@ -6,16 +6,18 @@ import {
     BriefcaseBusiness,
     CalendarClock,
     CheckCircle2,
-    CircleHelp,
+    CircleAlert,
     Clock,
     Database,
     FileText,
-    Leaf,
+    LogIn,
+    LogOut,
     MapPinned,
-    Menu,
     Plus,
-    Search,
     ShieldCheck,
+    Sparkles,
+    UserCheck,
+    UsersRound,
     Truck,
     UserCheck,
     UsersRound,
@@ -44,6 +46,7 @@ type DashboardData = {
         attendanceActivity: number;
         openStaffingActions: number;
         attendanceSummary?: {
+            activeEmployees: number;
             present: number;
             late: number;
             absent: number;
@@ -51,6 +54,15 @@ type DashboardData = {
             restDay?: number;
         };
     };
+    myTimeClock?: {
+        employee_id: number;
+        employee_code: string;
+        date: string;
+        status: string | null;
+        clock_in: string | null;
+        clock_out: string | null;
+        shift_type: string | null;
+    } | null;
     presentEmployees?: Array<{
         id: number;
         employee_code: string;
@@ -100,8 +112,9 @@ type DashboardData = {
         zone_name?: string;
     }>;
     departmentBreakdown: Array<{
-        department: string;
+        department: string | null;
         total: number;
+        active: number;
     }>;
     zones: Array<{ id: number; name: string; zone_number: number }>;
     depots: Array<{ id: number; name: string; code: string }>;
@@ -546,11 +559,70 @@ function EmptyPanel({ title, icon: Icon }: { title: string; icon: typeof Databas
     );
 }
 
+export default function RoleDashboard({ role, dashboardData }: { role: Role; dashboardData?: DashboardData }) {
+    const { flash } = usePage<SharedData & { flash?: { success?: string; error?: string } }>().props;
 export default function RoleDashboard({ role, dashboardData, financeData }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot }) {
     const { flash } = usePage<SharedData & { flash?: { success?: string } }>().props;
     const content = dashboardContent[role];
+    const attendanceSummary = dashboardData?.metrics.attendanceSummary;
+    const activeEmployeeCount = attendanceSummary?.activeEmployees ?? 0;
+    const departmentBreakdown = dashboardData?.departmentBreakdown ?? [];
+    const largestDepartment = Math.max(...departmentBreakdown.map((department) => department.total), 1);
+    const attendanceSegments = [
+        { label: 'Present', value: attendanceSummary?.present ?? 0, color: 'bg-[#12b76a]' },
+        { label: 'Late', value: attendanceSummary?.late ?? 0, color: 'bg-[#f79009]' },
+        { label: 'Absent', value: attendanceSummary?.absent ?? 0, color: 'bg-[#f04438]' },
+        { label: 'On leave', value: attendanceSummary?.onLeave ?? 0, color: 'bg-[#7a5af8]' },
+        { label: 'Rest day', value: attendanceSummary?.restDay ?? 0, color: 'bg-[#98a2b3]' },
+    ];
+    const hrMetrics = [
+        {
+            label: 'Total employees',
+            value: dashboardData?.metrics.workforceRoster ?? 0,
+            note: 'Employee profiles in the roster',
+            icon: UsersRound,
+            tone: 'bg-[#eff4ff] text-[#175cd3]',
+            href: route('hr-workforce'),
+        },
+        {
+            label: 'Present today',
+            value: attendanceSummary?.present ?? 0,
+            note: 'On-time attendance',
+            icon: UserCheck,
+            tone: 'bg-[#ecfdf3] text-[#067647]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+        {
+            label: 'Absent today',
+            value: attendanceSummary?.absent ?? 0,
+            note: 'Scheduled employees not present',
+            icon: XCircle,
+            tone: 'bg-[#fef3f2] text-[#b42318]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+        {
+            label: 'Late today',
+            value: attendanceSummary?.late ?? 0,
+            note: 'Recorded late arrivals',
+            icon: Clock,
+            tone: 'bg-[#fffaeb] text-[#b54708]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+        {
+            label: 'On leave today',
+            value: attendanceSummary?.onLeave ?? 0,
+            note: 'Approved leave requests',
+            icon: CalendarClock,
+            tone: 'bg-[#f4f3ff] text-[#6938ef]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+    ];
 
     const [showActionModal, setShowActionModal] = useState(false);
+    const [reviewingLeaveId, setReviewingLeaveId] = useState<number | null>(null);
+    const [clocking, setClocking] = useState(false);
+    const [autoRecording, setAutoRecording] = useState(false);
+    const { data: actionData, setData: setActionData, post: postAction, processing: actionProcessing, reset: resetAction, errors: actionErrors } = useForm({
     const [fieldOperationsPage, setFieldOperationsPage] = useState(1);
     const fieldOperationsPageSize = 10;
     const fieldOperations = dashboardData?.fieldOperations ?? [];
@@ -583,13 +655,47 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
     };
 
     const handleReviewLeave = (id: number, status: 'approved' | 'rejected') => {
+        setReviewingLeaveId(id);
         router.post(
             route('hr.leave-requests.review', id),
             {
                 status,
                 admin_notes: status === 'approved' ? 'Approved by HR Manager from dashboard.' : 'Rejected from dashboard.',
             },
-            { preserveScroll: true },
+            {
+                preserveScroll: true,
+                onFinish: () => setReviewingLeaveId(null),
+            },
+        );
+    };
+
+    const handleSelfClock = (action: 'clock_in' | 'clock_out') => {
+        if (!dashboardData?.myTimeClock) return;
+        setClocking(true);
+        router.post(
+            route('hr.attendance.clock'),
+            {
+                employee_id: dashboardData.myTimeClock.employee_id,
+                date: dashboardData.myTimeClock.date,
+                action,
+            },
+            {
+                preserveScroll: true,
+                onFinish: () => setClocking(false),
+            },
+        );
+    };
+
+    const handleAutoRecordToday = () => {
+        const today = new Date().toISOString().split('T')[0];
+        setAutoRecording(true);
+        router.post(
+            route('hr.attendance.auto-record'),
+            { date: today, overwrite: false },
+            {
+                preserveScroll: true,
+                onFinish: () => setAutoRecording(false),
+            },
         );
     };
 
@@ -610,8 +716,14 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                 <span>{flash.success}</span>
                             </div>
                         )}
+                        {flash?.error && (
+                            <div className="mb-4 flex items-center gap-2 rounded-md border border-[#fecdca] dark:border-red-800 bg-[#fef3f2] dark:bg-red-950/80 p-4 text-sm font-medium text-[#b42318] dark:text-red-300">
+                                <CircleAlert className="size-5 shrink-0" />
+                                <span>{flash.error}</span>
+                            </div>
+                        )}
 
-                        <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                             <div>
                                 <div className="mb-2 flex gap-2 text-xs font-medium text-[#667085] dark:text-gray-400">
                                     <span>Operations</span>
@@ -622,17 +734,37 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                 <p className="mt-2 max-w-2xl text-sm leading-6 text-[#667085] dark:text-gray-400">{content.description}</p>
                             </div>
                             {role === 'hr' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowActionModal(true)}
-                                    className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
-                                >
-                                    <Plus className="size-4" />
-                                    New staffing action
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={autoRecording}
+                                        onClick={handleAutoRecordToday}
+                                        className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] dark:border-gray-700 bg-white dark:bg-gray-900 px-3 text-sm font-medium text-[#344054] dark:text-gray-200 hover:bg-[#f9fafb] dark:hover:bg-gray-800 disabled:opacity-60"
+                                    >
+                                        <Sparkles className="size-4 text-[#175cd3] dark:text-blue-400" />
+                                        {autoRecording ? 'Syncing attendance...' : 'Auto-record attendance'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowActionModal(true)}
+                                        className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
+                                    >
+                                        <Plus className="size-4" />
+                                        New staffing action
+                                    </button>
+                                </div>
                             )}
                         </div>
 
+                        {role === 'hr' && dashboardData?.myTimeClock && (
+                            <div className="mb-6 flex flex-col gap-3 rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex items-center gap-3">
+                                    <span className="flex size-10 items-center justify-center rounded-md bg-[#eff4ff] dark:bg-gray-800 text-[#175cd3] dark:text-blue-400">
+                                        <Clock className="size-5" />
+                                    </span>
+                                    <div>
+                                        <p className="text-sm font-semibold text-[#101828] dark:text-white">
+                                            My Time Clock ({dashboardData.myTimeClock.employee_code})
                         {/* Top KPI Cards */}
                         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                             {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.customMetrics ? (
@@ -692,29 +824,68 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                         <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
                                             {dashboardData.metrics.attendanceSummary?.present ?? 0} Present
                                         </p>
-                                        <p className="mt-2 text-xs text-[#667085] dark:text-gray-400">
-                                            Late: {dashboardData.metrics.attendanceSummary?.late ?? 0} | Absent:{' '}
-                                            {dashboardData.metrics.attendanceSummary?.absent ?? 0} | Leave:{' '}
-                                            {dashboardData.metrics.attendanceSummary?.onLeave ?? 0} | Rest day:{' '}
-                                            {dashboardData.metrics.attendanceSummary?.restDay ?? 0}
+                                        <p className="text-xs text-[#667085] dark:text-gray-400">
+                                            {dashboardData.myTimeClock.shift_type
+                                                ? `Scheduled: ${dashboardData.myTimeClock.shift_type.replace('_', ' ')} shift · `
+                                                : ''}
+                                            {dashboardData.myTimeClock.clock_in
+                                                ? dashboardData.myTimeClock.clock_out
+                                                    ? `Clocked in at ${dashboardData.myTimeClock.clock_in} · Clocked out at ${dashboardData.myTimeClock.clock_out}`
+                                                    : `Clocked in at ${dashboardData.myTimeClock.clock_in}`
+                                                : 'Not clocked in yet for today'}
                                         </p>
                                     </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    {!dashboardData.myTimeClock.clock_in ? (
+                                        <button
+                                            type="button"
+                                            disabled={clocking}
+                                            onClick={() => handleSelfClock('clock_in')}
+                                            className="flex h-9 items-center gap-1.5 rounded-md bg-[#067647] px-3 text-xs font-semibold text-white hover:bg-[#05603a] disabled:opacity-60"
+                                        >
+                                            <LogIn className="size-3.5" /> Clock In Now
+                                        </button>
+                                    ) : !dashboardData.myTimeClock.clock_out ? (
+                                        <button
+                                            type="button"
+                                            disabled={clocking}
+                                            onClick={() => handleSelfClock('clock_out')}
+                                            className="flex h-9 items-center gap-1.5 rounded-md bg-[#175cd3] px-3 text-xs font-semibold text-white hover:bg-[#1849a9] disabled:opacity-60"
+                                        >
+                                            <LogOut className="size-3.5" /> Clock Out Now
+                                        </button>
+                                    ) : (
+                                        <span className="rounded-full bg-[#ecfdf3] dark:bg-emerald-950 px-3 py-1 text-xs font-semibold text-[#067647] dark:text-emerald-300">
+                                            Today&apos;s shift completed
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                        )}
 
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                OPEN STAFFING ACTIONS
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#fffaeb] text-[#b54708] dark:bg-gray-800 dark:text-amber-400">
-                                                <FileText className="size-4" />
+                        {/* Top KPI Cards */}
+                        <section
+                            className={`grid gap-3 sm:grid-cols-2 ${role === 'hr' ? 'lg:grid-cols-3 2xl:grid-cols-5' : 'xl:grid-cols-4'}`}
+                            aria-label={role === 'hr' ? 'HR workforce metrics' : 'Dashboard metrics'}
+                        >
+                            {role === 'hr' && dashboardData ? (
+                                hrMetrics.map(({ label, value, note, icon: Icon, tone, href }) => (
+                                    <Link
+                                        key={label}
+                                        href={href}
+                                        className="block rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition hover:border-[#175cd3]"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <p className="text-xs font-semibold tracking-wide text-[#667085] dark:text-gray-400 uppercase">{label}</p>
+                                            <span className={`flex size-8 shrink-0 items-center justify-center rounded-md ${tone}`}>
+                                                <Icon className="size-4" />
                                             </span>
                                         </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.openStaffingActions}
-                                        </p>
-                                        <p className="mt-2 text-xs text-[#b54708] dark:text-amber-400">Action required</p>
-                                    </div>
-                                </>
+                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">{value.toLocaleString()}</p>
+                                        <p className="mt-2 text-xs text-[#667085] dark:text-gray-400">{note}</p>
+                                    </Link>
+                                ))
                             ) : (
                                 content.metrics.map((label, index) => {
                                     const Icon = metricIcons[index];
@@ -739,6 +910,132 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                             )}
                         </section>
 
+                        {role === 'hr' && dashboardData && (
+                            <section className="mt-6 grid gap-4 xl:grid-cols-3" aria-label="HR workforce analytics">
+                                <article className="rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Today&apos;s attendance</h2>
+                                            <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">
+                                                {activeEmployeeCount} active employees
+                                            </p>
+                                        </div>
+                                        <Link
+                                            href={route('hr-attendance-leave', { tab: 'attendance' })}
+                                            className="text-xs font-semibold text-[#175cd3] hover:underline dark:text-blue-400"
+                                        >
+                                            View details
+                                        </Link>
+                                    </div>
+                                    <div
+                                        className="mt-5 flex h-3 overflow-hidden rounded-full bg-[#f2f4f7] dark:bg-gray-800"
+                                        role="img"
+                                        aria-label={`Attendance status for ${activeEmployeeCount} active employees`}
+                                    >
+                                        {activeEmployeeCount > 0 &&
+                                            attendanceSegments.map(
+                                                (segment) =>
+                                                    segment.value > 0 && (
+                                                        <span
+                                                            key={segment.label}
+                                                            className={`h-full ${segment.color}`}
+                                                            style={{ width: `${(segment.value / activeEmployeeCount) * 100}%` }}
+                                                        />
+                                                    ),
+                                            )}
+                                    </div>
+                                    <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3">
+                                        {attendanceSegments.map((segment) => (
+                                            <div key={segment.label} className="flex min-w-0 items-center gap-2 text-xs">
+                                                <span className={`size-2 shrink-0 rounded-full ${segment.color}`} />
+                                                <span className="truncate text-[#667085] dark:text-gray-400">{segment.label}</span>
+                                                <span className="font-semibold text-[#101828] dark:text-white">{segment.value}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    {activeEmployeeCount === 0 && (
+                                        <p className="mt-4 text-xs text-[#667085] dark:text-gray-400">No active employee records for today.</p>
+                                    )}
+                                </article>
+
+                                <article className="rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Department overview</h2>
+                                            <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Active and total employees by department</p>
+                                        </div>
+                                        <Link href={route('hr-workforce')} className="text-xs font-semibold text-[#175cd3] hover:underline dark:text-blue-400">
+                                            Workforce
+                                        </Link>
+                                    </div>
+                                    <div className="mt-4 space-y-4">
+                                        {departmentBreakdown.length === 0 ? (
+                                            <p className="py-5 text-center text-xs text-[#667085] dark:text-gray-400">No department records available.</p>
+                                        ) : (
+                                            departmentBreakdown.map((department) => {
+                                                const inactiveCount = department.total - department.active;
+
+                                                return (
+                                                    <div key={department.department ?? 'unassigned'} className="space-y-2">
+                                                        <div className="flex items-center justify-between gap-3 text-xs">
+                                                            <span className="truncate font-medium text-[#344054] dark:text-gray-200">
+                                                                {department.department || 'Unassigned'}
+                                                            </span>
+                                                            <span className="shrink-0 text-[#667085] dark:text-gray-400">
+                                                                {department.active} / {department.total}
+                                                            </span>
+                                                        </div>
+                                                        <div
+                                                            className="flex h-2 overflow-hidden rounded-full bg-[#f2f4f7] dark:bg-gray-800"
+                                                            role="img"
+                                                            aria-label={`${department.department || 'Unassigned'}: ${department.active} active and ${inactiveCount} inactive employees`}
+                                                        >
+                                                            <span
+                                                                className="h-full bg-[#175cd3]"
+                                                                style={{ width: `${(department.active / largestDepartment) * 100}%` }}
+                                                            />
+                                                            <span
+                                                                className="h-full bg-[#d0d5dd]"
+                                                                style={{ width: `${(inactiveCount / largestDepartment) * 100}%` }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+                                </article>
+
+                                <article className="rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+                                    <div className="flex items-center gap-2">
+                                        <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] dark:bg-gray-800 text-[#175cd3] dark:text-blue-400">
+                                            <Activity className="size-4" />
+                                        </span>
+                                        <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Workforce indicators</h2>
+                                    </div>
+                                    <div className="mt-4 grid grid-cols-2 gap-3">
+                                        {[
+                                            {
+                                                label: 'Attendance rate',
+                                                value: `${dashboardData.metrics.attendanceActivity}%`,
+                                            },
+                                            { label: 'Active employees', value: activeEmployeeCount.toLocaleString() },
+                                            { label: 'Field assigned', value: dashboardData.metrics.fieldReadiness.toLocaleString() },
+                                            { label: 'Open actions', value: dashboardData.metrics.openStaffingActions.toLocaleString() },
+                                        ].map((indicator) => (
+                                            <div key={indicator.label} className="rounded-md bg-[#f9fafb] p-3 dark:bg-gray-800/60">
+                                                <p className="text-xs text-[#667085] dark:text-gray-400">{indicator.label}</p>
+                                                <p className="mt-2 text-lg font-semibold text-[#101828] dark:text-white">{indicator.value}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </article>
+                            </section>
+                        )}
+
+                        <div className="mt-6">
+                            <PowerBiReport title={`${content.title} analytics`} />
+                        </div>
                         <RoleCharts role={role} data={dashboardData} />
 
                         {role === 'inventory' && dashboardData?.monthlyDemand && (
@@ -840,17 +1137,19 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                                     <div className="flex shrink-0 items-center gap-2">
                                                         <button
                                                             type="button"
+                                                            disabled={reviewingLeaveId === leave.id}
                                                             onClick={() => handleReviewLeave(leave.id, 'approved')}
-                                                            className="flex items-center gap-1 rounded bg-[#067647] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#05603a]"
+                                                            className="flex items-center gap-1 rounded bg-[#067647] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#05603a] disabled:opacity-60"
                                                         >
-                                                            <CheckCircle2 className="size-3" /> Approve
+                                                            <CheckCircle2 className="size-3" /> {reviewingLeaveId === leave.id ? '...' : 'Approve'}
                                                         </button>
                                                         <button
                                                             type="button"
+                                                            disabled={reviewingLeaveId === leave.id}
                                                             onClick={() => handleReviewLeave(leave.id, 'rejected')}
-                                                            className="flex items-center gap-1 rounded bg-[#b42318] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#912015]"
+                                                            className="flex items-center gap-1 rounded bg-[#b42318] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#912015] disabled:opacity-60"
                                                         >
-                                                            <XCircle className="size-3" /> Reject
+                                                            <XCircle className="size-3" /> {reviewingLeaveId === leave.id ? '...' : 'Reject'}
                                                         </button>
                                                     </div>
                                                 </div>
@@ -1002,6 +1301,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                     placeholder="e.g. Dispatch 4 Field Officers to Zone 1"
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] bg-white p-2 text-xs text-[#101828] outline-none focus:border-[#175cd3] dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                                 />
+                                {actionErrors.title && <p className="mt-1 text-xs text-red-600">{actionErrors.title}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054] dark:text-gray-300">Action Type</label>

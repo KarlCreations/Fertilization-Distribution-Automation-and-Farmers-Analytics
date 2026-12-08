@@ -16,7 +16,7 @@ class EnsureUserHasRole
             && $user->role === null
             && in_array('executive', $roles, true);
 
-        abort_unless($user !== null && ($isUnassignedDevelopmentUser || in_array($user->role, $roles, true)), 403);
+        abort_unless($user !== null && in_array($user->role, $roles, true), 403);
 
         return $next($request);
     }

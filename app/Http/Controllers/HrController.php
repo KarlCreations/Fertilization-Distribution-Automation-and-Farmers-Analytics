@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\AutomatedAttendanceService;
 use App\Services\WorkspaceDashboardData;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -10,7 +11,9 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
@@ -26,7 +29,10 @@ class HrController extends Controller
     {
         $totalEmployees = DB::table('erp_employees')->count();
         $activeEmployees = DB::table('erp_employees')->where('is_active', true)->count();
-        $fieldAssigned = DB::table('erp_employees')->whereNotNull('zone_id')->count();
+        $fieldAssigned = DB::table('erp_employees')
+            ->where('is_active', true)
+            ->where(fn ($query) => $query->whereNotNull('zone_id')->orWhereNotNull('depot_id'))
+            ->count();
         $openActionsCount = DB::table('erp_staffing_actions')->whereIn('status', ['open', 'in_progress'])->count();
         $todayStr = now()->format('Y-m-d');
         $dailyAttendance = $this->dailyAttendance($todayStr);
@@ -77,11 +83,7 @@ class HrController extends Controller
                 'erp_zones.name as zone_name',
             ]);
 
-        // Department breakdown
-        $departmentBreakdown = DB::table('erp_employees')
-            ->select('department', DB::raw('count(*) as total'))
-            ->groupBy('department')
-            ->get();
+        $departmentBreakdown = $this->departmentBreakdown();
 
         // Recent workforce audit activity
         $recentActivity = DB::table('erp_audit_events')
@@ -124,6 +126,22 @@ class HrController extends Controller
         $zones = DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->get(['id', 'name', 'zone_number']);
         $depots = DB::table('erp_depots')->get(['id', 'name', 'code']);
 
+        $authEmployee = DB::table('erp_employees')->where('user_id', auth()->id())->first(['id', 'employee_code', 'is_active']);
+        $myAttendanceToday = $authEmployee
+            ? DB::table('erp_attendance_records')
+                ->where('employee_id', $authEmployee->id)
+                ->whereDate('date', $todayStr)
+                ->first(['status', 'clock_in', 'clock_out', 'notes'])
+            : null;
+        $myShiftToday = $authEmployee
+            ? DB::table('erp_shifts')
+                ->where('employee_id', $authEmployee->id)
+                ->where('shift_date', $todayStr)
+                ->where('status', '!=', 'cancelled')
+                ->orderByDesc('id')
+                ->first(['shift_type', 'shift_date', 'status'])
+            : null;
+
         return Inertia::render('role-dashboard', [
             'role' => 'hr',
             ...$dashboardData->forRole('hr'),
@@ -134,13 +152,24 @@ class HrController extends Controller
                     'attendanceActivity' => $attendanceActivity,
                     'openStaffingActions' => $openActionsCount,
                     'attendanceSummary' => [
+                        'activeEmployees' => $attendanceSummary['active_employees'],
                         'present' => $attendanceSummary['present'],
                         'late' => $attendanceSummary['late'],
                         'absent' => $attendanceSummary['absent'],
                         'onLeave' => $attendanceSummary['on_leave'],
                         'restDay' => $attendanceSummary['rest_day'],
+                        'scheduled' => $attendanceSummary['scheduled'],
                     ],
                 ],
+                'myTimeClock' => $authEmployee && $authEmployee->is_active ? [
+                    'employee_id' => $authEmployee->id,
+                    'employee_code' => $authEmployee->employee_code,
+                    'date' => $todayStr,
+                    'status' => $myAttendanceToday->status ?? null,
+                    'clock_in' => $myAttendanceToday->clock_in ?? null,
+                    'clock_out' => $myAttendanceToday->clock_out ?? null,
+                    'shift_type' => $myShiftToday->shift_type ?? null,
+                ] : null,
                 'presentEmployees' => $presentEmployees,
                 'pendingLeaveRequests' => $pendingLeaveRequests,
                 'upcomingSchedules' => $upcomingSchedules,
@@ -201,29 +230,54 @@ class HrController extends Controller
                 'erp_depots.name as depot_name',
             ]);
 
-        // Attach attendance summaries, assigned shifts, and leave records to each employee
-        $employees = $employeesRaw->map(function ($emp) {
-            $attendanceRecords = DB::table('erp_attendance_records')->where('employee_id', $emp->id)->get();
-            $shift = DB::table('erp_shifts')
-                ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_shifts.zone_id')
-                ->where('employee_id', $emp->id)
-                ->orderByDesc('shift_date')
-                ->first(['erp_shifts.*', 'erp_zones.name as zone_name']);
+        $employeeIds = $employeesRaw->pluck('id');
+        $attendanceSummaries = DB::table('erp_attendance_records')
+            ->whereIn('employee_id', $employeeIds)
+            ->select('employee_id')
+            ->selectRaw('COUNT(CASE WHEN status = ? THEN 1 END) as present', ['present'])
+            ->selectRaw('COUNT(CASE WHEN status = ? THEN 1 END) as late', ['late'])
+            ->selectRaw('COUNT(CASE WHEN status = ? THEN 1 END) as absent', ['absent'])
+            ->selectRaw('COUNT(CASE WHEN status = ? THEN 1 END) as on_leave', ['on_leave'])
+            ->selectRaw('COUNT(CASE WHEN status = ? THEN 1 END) as scheduled', ['scheduled'])
+            ->groupBy('employee_id')
+            ->get()
+            ->keyBy('employee_id');
 
-            $leaves = DB::table('erp_leave_requests')
-                ->where('employee_id', $emp->id)
-                ->orderByDesc('created_at')
-                ->get();
+        $latestShiftDates = DB::table('erp_shifts')
+            ->whereIn('employee_id', $employeeIds)
+            ->select('employee_id')
+            ->selectRaw('MAX(shift_date) as latest_shift_date')
+            ->groupBy('employee_id');
+        $latestShifts = DB::table('erp_shifts')
+            ->joinSub($latestShiftDates, 'latest_shifts', function ($join): void {
+                $join->on('erp_shifts.employee_id', '=', 'latest_shifts.employee_id')
+                    ->on('erp_shifts.shift_date', '=', 'latest_shifts.latest_shift_date');
+            })
+            ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_shifts.zone_id')
+            ->orderByDesc('erp_shifts.id')
+            ->get(['erp_shifts.*', 'erp_zones.name as zone_name'])
+            ->unique('employee_id')
+            ->keyBy('employee_id');
+
+        $leaveRequests = DB::table('erp_leave_requests')
+            ->whereIn('employee_id', $employeeIds)
+            ->orderByDesc('created_at')
+            ->get()
+            ->groupBy('employee_id');
+
+        $employees = $employeesRaw->map(function ($emp) use ($attendanceSummaries, $latestShifts, $leaveRequests) {
+            $attendanceSummary = $attendanceSummaries->get($emp->id);
 
             return array_merge((array) $emp, [
                 'attendance_summary' => [
-                    'present' => $attendanceRecords->where('status', 'present')->count(),
-                    'late' => $attendanceRecords->where('status', 'late')->count(),
-                    'absent' => $attendanceRecords->where('status', 'absent')->count(),
-                    'on_leave' => $attendanceRecords->where('status', 'on_leave')->count(),
+                    'present' => (int) ($attendanceSummary->present ?? 0),
+                    'late' => (int) ($attendanceSummary->late ?? 0),
+                    'absent' => (int) ($attendanceSummary->absent ?? 0),
+                    'on_leave' => (int) ($attendanceSummary->on_leave ?? 0),
+                    'scheduled' => (int) ($attendanceSummary->scheduled ?? 0),
                 ],
-                'assigned_shift' => $shift,
-                'leave_requests' => $leaves,
+                'assigned_shift' => $latestShifts->get($emp->id),
+                'leave_requests' => $leaveRequests->get($emp->id, collect())->values(),
             ]);
         });
 
@@ -278,6 +332,7 @@ class HrController extends Controller
                 'complianceRecords' => $complianceCount,
             ],
             'employees' => $employees,
+            'departmentBreakdown' => $this->departmentBreakdown(),
             'zones' => $zones,
             'depots' => $depots,
             'shifts' => $shifts,
@@ -288,13 +343,13 @@ class HrController extends Controller
     /**
      * Display the Attendance & Leave management page.
      */
-    public function attendanceLeave(Request $request): Response
+    public function attendanceLeave(Request $request, AutomatedAttendanceService $service): Response
     {
         $validated = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
         ]);
         $selectedDate = $validated['date'] ?? now()->toDateString();
-        $dailyAttendance = $this->dailyAttendance($selectedDate);
+        $dailyAttendance = $this->dailyAttendance($selectedDate, $service);
 
         $attendanceRecords = DB::table('erp_attendance_records')
             ->join('erp_employees', 'erp_employees.id', '=', 'erp_attendance_records.employee_id')
@@ -337,19 +392,35 @@ class HrController extends Controller
         $summary = $this->attendanceSummary($dailyAttendance);
         $summary['pending_leaves'] = $leaveRequests->where('status', 'pending')->count();
 
+        $authEmployee = DB::table('erp_employees')->where('user_id', auth()->id())->first(['id', 'employee_code', 'is_active']);
+        $myAttendanceForDate = $authEmployee
+            ? DB::table('erp_attendance_records')
+                ->where('employee_id', $authEmployee->id)
+                ->whereDate('date', $selectedDate)
+                ->first(['status', 'clock_in', 'clock_out'])
+            : null;
+
         return Inertia::render('hr-attendance-leave', [
             'summary' => $summary,
             'selectedDate' => $selectedDate,
             'dailyAttendance' => $dailyAttendance,
             'attendanceRecords' => $attendanceRecords,
             'leaveRequests' => $leaveRequests,
+            'myTimeClock' => $authEmployee && $authEmployee->is_active ? [
+                'employee_id' => $authEmployee->id,
+                'employee_code' => $authEmployee->employee_code,
+                'date' => $selectedDate,
+                'status' => $myAttendanceForDate->status ?? null,
+                'clock_in' => $myAttendanceForDate->clock_in ?? null,
+                'clock_out' => $myAttendanceForDate->clock_out ?? null,
+            ] : null,
         ]);
     }
 
     /**
      * Save attendance for every active employee on the selected date.
      */
-    public function storeDailyAttendance(Request $request): RedirectResponse
+    public function storeDailyAttendance(Request $request, AutomatedAttendanceService $service): RedirectResponse
     {
         $validated = $request->validate([
             'date' => ['required', 'date_format:Y-m-d'],
@@ -360,20 +431,20 @@ class HrController extends Controller
                 'distinct',
                 Rule::exists('erp_employees', 'id')->where('is_active', true),
             ],
-            'attendance.*.status' => ['required', 'in:present,absent,on_leave,rest_day'],
+            'attendance.*.status' => ['required', 'in:present,late,absent,on_leave,rest_day,scheduled'],
             'attendance.*.time_in' => ['nullable', 'date_format:H:i'],
             'attendance.*.time_out' => ['nullable', 'date_format:H:i'],
         ]);
 
         foreach ($validated['attendance'] as $index => $record) {
-            if ($record['status'] === 'present' && empty($record['time_in'])) {
+            if (in_array($record['status'], ['present', 'late'], true) && empty($record['time_in'])) {
                 throw ValidationException::withMessages([
-                    "attendance.{$index}.time_in" => 'Enter a time in for employees marked Present.',
+                    "attendance.{$index}.time_in" => 'Enter a time in for employees marked Present or Late.',
                 ]);
             }
 
             if (
-                $record['status'] === 'present'
+                in_array($record['status'], ['present', 'late'], true)
                 && ! empty($record['time_out'])
                 && $record['time_out'] < $record['time_in']
             ) {
@@ -404,6 +475,14 @@ class HrController extends Controller
         }
 
         $date = $validated['date'];
+        $shiftsByEmployee = DB::table('erp_shifts')
+            ->where('shift_date', $date)
+            ->where('status', '!=', 'cancelled')
+            ->whereIn('employee_id', $submittedEmployeeIds)
+            ->orderByDesc('id')
+            ->get(['employee_id', 'shift_type'])
+            ->unique('employee_id')
+            ->keyBy('employee_id');
         $approvedLeaveEmployeeIds = DB::table('erp_leave_requests')
             ->where('status', 'approved')
             ->whereDate('start_date', '<=', $date)
@@ -412,15 +491,21 @@ class HrController extends Controller
             ->flip();
         $now = now();
 
-        DB::transaction(function () use ($validated, $approvedLeaveEmployeeIds, $date, $now): void {
+        DB::transaction(function () use ($validated, $approvedLeaveEmployeeIds, $shiftsByEmployee, $service, $date, $now): void {
             $records = collect($validated['attendance'])
-                ->map(function (array $record) use ($approvedLeaveEmployeeIds, $date, $now): array {
+                ->map(function (array $record) use ($approvedLeaveEmployeeIds, $shiftsByEmployee, $service, $date, $now): array {
                     $hasTimeIn = ! empty($record['time_in']);
                     $status = $record['status'];
 
                     if (! $hasTimeIn && $approvedLeaveEmployeeIds->has($record['employee_id'])) {
                         $status = 'on_leave';
-                    } elseif ($status === 'present' && Carbon::createFromFormat('H:i', $record['time_in'])->format('H:i:s') > '08:00:00') {
+                    } elseif (
+                        $status === 'present'
+                        && $service->isLate(
+                            $shiftsByEmployee->get($record['employee_id'])?->shift_type,
+                            Carbon::createFromFormat('H:i', $record['time_in']),
+                        )
+                    ) {
                         $status = 'late';
                     }
 
@@ -451,9 +536,116 @@ class HrController extends Controller
     }
 
     /**
+     * Automatically generate daily attendance from scheduled shifts and approved leave.
+     */
+    public function autoRecordAttendance(Request $request, AutomatedAttendanceService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'overwrite' => ['nullable', 'boolean'],
+        ]);
+
+        $date = $validated['date'];
+        $overwrite = (bool) ($validated['overwrite'] ?? false);
+        $stats = $service->autoRecordForDate($date, $overwrite);
+
+        $this->logAuditEvent('ATTENDANCE_AUTO_RECORDED', 'Attendance', $date, $stats);
+
+        $scheduledCount = $stats['scheduled'] ?? $stats['present'] ?? 0;
+        $message = $stats['recorded'] > 0
+            ? "Prepared attendance for {$stats['recorded']} employees ({$scheduledCount} scheduled, {$stats['on_leave']} on leave, {$stats['rest_day']} rest day). {$stats['skipped']} existing record(s) preserved."
+            : 'All active employees already have attendance recorded for this date.';
+
+        return redirect()
+            ->route('hr-attendance-leave', ['date' => $date, 'tab' => 'attendance'])
+            ->with('success', $message);
+    }
+
+    /**
+     * Record a live Clock-In or Clock-Out for an employee (or the authenticated employee).
+     */
+   public function clockEmployee(Request $request, AutomatedAttendanceService $service): RedirectResponse
+{
+    $validated = $request->validate([
+        'employee_id' => ['nullable', 'integer', 'exists:erp_employees,id'],
+        'date' => ['nullable', 'date_format:Y-m-d'],
+        'action' => ['required', 'in:clock_in,clock_out'],
+        'time' => ['nullable', 'date_format:H:i'],
+    ]);
+
+    $user = $request->user();
+    $isHrEmployee = $user->role === 'hr_employee';
+    $currentTime = now();
+
+    if ($isHrEmployee) {
+        $ownEmployeeId = DB::table('erp_employees')
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->value('id');
+
+        if (! $ownEmployeeId) {
+            return back()->with('error', 'No active employee profile found to clock.');
+        }
+
+        if (
+            isset($validated['employee_id']) &&
+            (int) $validated['employee_id'] !== (int) $ownEmployeeId
+        ) {
+            abort(403);
+        }
+
+        $employeeId = (int) $ownEmployeeId;
+
+        // Employees must use the actual server date and time.
+        $date = $currentTime->toDateString();
+        $time = $currentTime->format('H:i');
+    } else {
+        $employeeId = isset($validated['employee_id'])
+            ? (int) $validated['employee_id']
+            : (int) DB::table('erp_employees')
+                ->where('user_id', $user->id)
+                ->where('is_active', true)
+                ->value('id');
+
+        if ($employeeId <= 0) {
+            return back()->with('error', 'No active employee profile found to clock.');
+        }
+
+        $date = $validated['date'] ?? $currentTime->toDateString();
+        $time = $validated['time'] ?? null;
+    }
+
+    $result = $service->clockEmployee(
+        $employeeId,
+        $date,
+        $validated['action'],
+        $time
+    );
+
+    if (! $result['ok']) {
+        return back()->with('error', $result['message']);
+    }
+
+    $this->logAuditEvent(
+        $validated['action'] === 'clock_in'
+            ? 'ATTENDANCE_CLOCK_IN'
+            : 'ATTENDANCE_CLOCK_OUT',
+        'Employee',
+        (string) $employeeId,
+        [
+            'date' => $date,
+            'clock_in' => $result['clock_in'] ?? null,
+            'clock_out' => $result['clock_out'] ?? null,
+        ]
+    );
+
+    return back()->with('success', $result['message']);
+}
+
+    /**
      * Build one attendance row per active employee for a selected date.
      */
-    private function dailyAttendance(string $date): Collection
+    private function dailyAttendance(string $date, AutomatedAttendanceService $service): Collection
     {
         $employees = DB::table('erp_employees')
             ->join('users', 'users.id', '=', 'erp_employees.user_id')
@@ -470,7 +662,7 @@ class HrController extends Controller
         $attendanceByEmployee = DB::table('erp_attendance_records')
             ->whereDate('date', $date)
             ->whereIn('employee_id', $employeeIds)
-            ->get(['employee_id', 'status', 'clock_in', 'clock_out'])
+            ->get(['employee_id', 'status', 'clock_in', 'clock_out', 'notes'])
             ->keyBy('employee_id');
         $approvedLeaveEmployeeIds = DB::table('erp_leave_requests')
             ->where('status', 'approved')
@@ -479,32 +671,37 @@ class HrController extends Controller
             ->whereIn('employee_id', $employeeIds)
             ->pluck('employee_id')
             ->flip();
-        $scheduledEmployeeIds = DB::table('erp_shifts')
+        $shiftsByEmployee = DB::table('erp_shifts')
             ->where('shift_date', $date)
             ->where('status', '!=', 'cancelled')
             ->whereIn('employee_id', $employeeIds)
-            ->pluck('employee_id')
-            ->flip();
+            ->orderByDesc('id')
+            ->get(['employee_id', 'shift_type'])
+            ->unique('employee_id')
+            ->keyBy('employee_id');
 
         return $employees->map(function (object $employee) use (
             $attendanceByEmployee,
             $approvedLeaveEmployeeIds,
-            $scheduledEmployeeIds,
+            $shiftsByEmployee,
+            $service,
         ): array {
             $attendance = $attendanceByEmployee->get($employee->id);
+            $shift = $shiftsByEmployee->get($employee->id);
             $clockIn = $attendance?->clock_in;
             $hasCheckedIn = is_string($clockIn) && trim($clockIn) !== '';
 
             if ($hasCheckedIn && in_array($attendance->status, ['present', 'late'], true)) {
-                $status = Carbon::parse($clockIn)->format('H:i:s') > '08:00:00' ? 'late' : 'present';
+                $status = $service->isLate($shift?->shift_type, Carbon::parse($clockIn)) ? 'late' : 'present';
             } elseif ($approvedLeaveEmployeeIds->has($employee->id)) {
                 $status = 'on_leave';
-            } elseif ($attendance && in_array($attendance->status, ['absent', 'on_leave', 'rest_day'], true)) {
+            } elseif ($attendance && in_array($attendance->status, ['absent', 'on_leave', 'rest_day', 'scheduled'], true)) {
                 $status = $attendance->status;
-            } elseif (! $scheduledEmployeeIds->has($employee->id)) {
+            } elseif (! $shift) {
                 $status = 'rest_day';
             } else {
-                $status = 'absent';
+                // A shift is scheduled, but the employee has not clocked in yet.
+                $status = 'scheduled';
             }
 
             $timeIn = $hasCheckedIn ? Carbon::parse($clockIn)->format('H:i') : null;
@@ -522,13 +719,16 @@ class HrController extends Controller
                 'time_in' => $timeIn,
                 'time_out' => $timeOut,
                 'status' => $status,
+                'shift_type' => $shift?->shift_type,
+                'is_recorded' => $attendance !== null,
+                'notes' => $attendance?->notes,
                 'has_approved_leave' => $approvedLeaveEmployeeIds->has($employee->id),
             ];
         });
     }
 
     /**
-     * @return array{active_employees: int, present: int, late: int, absent: int, on_leave: int, rest_day: int}
+     * @return array{active_employees: int, present: int, late: int, absent: int, on_leave: int, rest_day: int, scheduled: int}
      */
     private function attendanceSummary(Collection $dailyAttendance): array
     {
@@ -539,13 +739,28 @@ class HrController extends Controller
             'absent' => $dailyAttendance->where('status', 'absent')->count(),
             'on_leave' => $dailyAttendance->where('status', 'on_leave')->count(),
             'rest_day' => $dailyAttendance->where('status', 'rest_day')->count(),
+            'scheduled' => $dailyAttendance->where('status', 'scheduled')->count(),
         ];
+    }
+
+    /**
+     * @return Collection<int, object{department: ?string, total: int, active: int}>
+     */
+    private function departmentBreakdown(): Collection
+    {
+        return DB::table('erp_employees')
+            ->select('department')
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw('COUNT(CASE WHEN is_active = ? THEN 1 END) as active', [true])
+            ->groupBy('department')
+            ->orderBy('department')
+            ->get();
     }
 
     /**
      * Approve or reject a leave request.
      */
-    public function reviewLeaveRequest(Request $request, int $id): RedirectResponse
+    public function reviewLeaveRequest(Request $request, int $id, AutomatedAttendanceService $service): RedirectResponse
     {
         $validated = $request->validate([
             'status' => 'required|in:approved,rejected',
@@ -563,6 +778,10 @@ class HrController extends Controller
             'admin_notes' => $validated['admin_notes'] ?? null,
             'updated_at' => now(),
         ]);
+
+        if ($validated['status'] === 'approved') {
+            $service->syncApprovedLeave((int) $leave->employee_id, $leave->start_date, $leave->end_date);
+        }
 
         $this->logAuditEvent(
             $validated['status'] === 'approved' ? 'LEAVE_REQUEST_APPROVED' : 'LEAVE_REQUEST_REJECTED',
@@ -619,9 +838,42 @@ class HrController extends Controller
             'is_active' => 'boolean',
         ]);
 
-        $now = now();
         $email = strtolower(trim($validated['email']));
-        $role = $this->roleForEmployee($validated['department'], $validated['position']);
+        $createdNewAccount = DB::transaction(function () use ($validated, $email): bool {
+            $now = now();
+            $user = DB::table('users')->where('email', $email)->first();
+
+            if ($user) {
+                if (DB::table('erp_employees')->where('user_id', $user->id)->exists()) {
+                    throw ValidationException::withMessages([
+                        'email' => 'This Gmail/user is already registered as an employee.',
+                    ]);
+                }
+
+                $userId = (int) $user->id;
+                $createdNewAccount = false;
+            } else {
+                $userId = DB::table('users')->insertGetId([
+                    'name' => $validated['name'],
+                    'email' => $email,
+                    'password' => Hash::make(Str::random(64)),
+                    'role' => null,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+                $createdNewAccount = true;
+            }
+
+            DB::table('erp_employees')->insert([
+                'user_id' => $userId,
+                'employee_code' => $validated['employee_code'],
+                'department' => $validated['department'],
+                'position' => $validated['position'],
+                'zone_id' => $validated['zone_id'] ?? null,
+                'depot_id' => $validated['depot_id'] ?? null,
+                'is_active' => $validated['is_active'] ?? true,
+              
+              $role = $this->roleForEmployee($validated['department'], $validated['position']);
         $employeeCode = $this->nextEmployeeCode($validated['department']);
 
         $user = DB::table('users')->where('email', $email)->first();
@@ -634,15 +886,6 @@ class HrController extends Controller
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
-        } else {
-            $existingEmployee = DB::table('erp_employees')->where('user_id', $user->id)->first();
-            if ($existingEmployee) {
-                throw ValidationException::withMessages([
-                    'email' => 'This Gmail/user is already registered as an employee.',
-                ]);
-            }
-            $userId = $user->id;
-        }
 
         DB::table('users')->where('id', $userId)->update([
             'role' => $role,
@@ -755,7 +998,7 @@ class HrController extends Controller
     {
         $validated = $request->validate([
             'employee_id' => 'required|exists:erp_employees,id',
-            'shift_type' => 'required|string',
+            'shift_type' => ['required', Rule::in(['morning', 'afternoon', 'night', 'field_duty'])],
             'shift_date' => 'required|date',
             'zone_id' => 'nullable|exists:erp_zones,id',
             'notes' => 'nullable|string|max:500',
@@ -846,14 +1089,19 @@ class HrController extends Controller
         $notifPrefs = DB::table('hr_notification_preferences')->where('user_id', $user->id)->first();
         $profile = $this->profilePayload();
 
-        if (! $notifPrefs) {
-            $notifPrefs = (object) [
+        $notifPrefs = $notifPrefs
+            ? (object) [
+                'leave_alerts' => (bool) $notifPrefs->leave_alerts,
+                'attendance_alerts' => (bool) $notifPrefs->attendance_alerts,
+                'shift_alerts' => (bool) $notifPrefs->shift_alerts,
+                'employee_updates' => (bool) $notifPrefs->employee_updates,
+            ]
+            : (object) [
                 'leave_alerts' => true,
                 'attendance_alerts' => true,
                 'shift_alerts' => true,
                 'employee_updates' => true,
             ];
-        }
 
         $lastPasswordChange = $user->password_changed_at
             ?? DB::table('erp_audit_events')
@@ -889,9 +1137,15 @@ class HrController extends Controller
             'employee_updates' => 'required|boolean',
         ]);
 
+        $existing = DB::table('hr_notification_preferences')->where('user_id', auth()->id())->exists();
+        $payload = array_merge($validated, ['updated_at' => now()]);
+        if (! $existing) {
+            $payload['created_at'] = now();
+        }
+
         DB::table('hr_notification_preferences')->updateOrInsert(
             ['user_id' => auth()->id()],
-            array_merge($validated, ['updated_at' => now()])
+            $payload
         );
 
         $this->logAuditEvent('NOTIFICATION_PREFERENCES_UPDATED', 'UserSettings', (string) auth()->id(), $validated);

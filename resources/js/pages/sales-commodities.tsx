@@ -1,22 +1,20 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import {
+    Bell,
     Building2,
     ChartNoAxesCombined,
     FileCheck2,
     Landmark,
     Leaf,
+    Menu,
     LayoutDashboard,
     LogOut,
     Package,
     Plus,
     Search,
-    Settings,
     ShieldCheck,
     Sparkles,
-    Sprout,
     Truck,
-    UsersRound,
-    WalletCards,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
