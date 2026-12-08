@@ -95,7 +95,7 @@ class SalesDashboardController extends Controller
                 'farmers' => DB::table('erp_farmers')->orderBy('full_name')->get(['id', 'full_name', 'national_id', 'zone_id']),
                 'commodities' => DB::table('erp_commodities')->whereIn('category', ['sugar_product', 'fertilizer'])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'grade', 'unit']),
                 'depots' => DB::table('erp_depots')->orderBy('name')->get(['id', 'name', 'code', 'zone_id']),
-                'zones' => DB::table('erp_zones')->orderBy('zone_number')->get(['id', 'name', 'zone_number']),
+                'zones' => DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->orderBy('zone_number')->get(['id', 'name', 'zone_number']),
                 'stockAvailability' => DB::table('erp_stock_levels')
                     ->selectRaw('commodity_id, depot_id, SUM(on_hand_quantity) as available_quantity')
                     ->groupBy('commodity_id', 'depot_id')

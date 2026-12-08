@@ -1,3 +1,24 @@
+import { Head, usePage } from '@inertiajs/react';
+import {
+    Bell,
+    ChevronDown,
+    CircleHelp,
+    ClipboardList,
+    Download,
+    FileUp,
+    Fingerprint,
+    Leaf,
+    Map,
+    MapPinned,
+    Menu,
+    Package,
+    Plus,
+    Search,
+    ShieldCheck,
+    SlidersHorizontal,
+    UsersRound,
+    WalletCards,
+} from 'lucide-react';
 import { Head } from '@inertiajs/react';
 import { CheckCircle2, ClipboardList, Leaf, Search, ShieldCheck, UsersRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -12,6 +33,42 @@ type Quota = { id: number; farmer_id: number; subsidy_cycle_id: number; commodit
 type RegistryProps = SharedData & { registryMetrics: { registeredFarmers: number; quotaDisbursed: number; activeQuotaRecords: number; quotaAllocated: number }; farmers: Farmer[]; zones: { id: number; name: string }[]; quotaFarmers: { id: number; full_name: string; national_id: string }[]; quotaCommodities: { id: number; name: string; category: string; grade: string | null }[]; subsidyCycles: { id: number; name: string }[]; quotaLedger: Quota[] };
 type CrudRecord = Record<string, string | number | boolean | null> & { id: number };
 
+const filters = ['All farmers', 'Pending verification', 'Quota status', 'Service zone'];
+
+function Panel({
+    title,
+    icon: Icon,
+    children,
+    className = '',
+}: {
+    title: string;
+    icon: typeof ClipboardList;
+    children: React.ReactNode;
+    className?: string;
+}) {
+    return (
+        <section className={`rounded-lg border border-[#eaecf0] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)] ${className}`}>
+            <div className="flex items-center gap-2 p-5 text-sm font-semibold text-[#101828]">
+                <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3]">
+                    <Icon className="size-4" />
+                </span>
+                {title}
+            </div>
+            {children}
+        </section>
+    );
+}
+
+function EmptyState({ label, className = '' }: { label: string; className?: string }) {
+    return (
+        <div
+            className={`flex flex-col items-center justify-center rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] px-4 text-center ${className}`}
+        >
+            <div className="size-2 rounded-full bg-[#b2ddff]" />
+            <p className="mt-3 text-sm font-medium text-[#475467]">{label}</p>
+            <p className="mt-1 text-xs leading-5 text-[#98a2b3]">Waiting for connected data source</p>
+        </div>
+    );
 function MetricCard({ label, value, icon: Icon }: { label: string; value: string; icon: typeof UsersRound }) {
     return <article className="rounded-xl border border-[#e0ebe3] bg-white p-5 shadow-sm"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold tracking-wider text-[#607b68] uppercase">{label}</p><p className="mt-3 text-2xl font-bold text-[#173d2b]">{value}</p></div><span className="flex size-10 items-center justify-center rounded-xl bg-[#e8f5ec] text-[#176b45]"><Icon className="size-5" /></span></div></article>;
 }

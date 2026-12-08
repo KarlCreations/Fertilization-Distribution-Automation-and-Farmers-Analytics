@@ -73,7 +73,7 @@ test('development quick access is unavailable outside the local environment', fu
 });
 
 test('users can authenticate using the login screen', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['role' => 'executive']);
 
     $response = $this->post('/login', [
         'email' => $user->email,
@@ -84,6 +84,13 @@ test('users can authenticate using the login screen', function () {
     $response->assertRedirect(route('dashboard', absolute: false));
 });
 
+test('users without an access role are sent to profile settings after login', function () {
+    $user = User::factory()->create(['role' => null]);
+
+    $this->post('/login', [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('profile.edit', absolute: false));
 test('inventory users fall back to their role dashboard when their saved dashboard is unavailable', function () {
     $user = User::factory()->create([
         'role' => 'inventory',

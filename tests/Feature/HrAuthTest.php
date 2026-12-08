@@ -51,3 +51,11 @@ test('an hr employee cannot access other role dashboards', function () {
         $this->get($url)->assertForbidden();
     }
 });
+
+test('users without an access role cannot access executive routes', function () {
+    $this->actingAs(User::factory()->create(['role' => null]));
+
+    foreach (['/dashboard', '/system-admin', '/system-settings'] as $url) {
+        $this->get($url)->assertForbidden();
+    }
+});

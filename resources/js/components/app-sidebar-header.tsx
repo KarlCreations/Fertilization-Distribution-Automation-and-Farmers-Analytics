@@ -1,7 +1,8 @@
 import { Breadcrumbs } from '@/components/breadcrumbs';
+import WorkspaceNotifications from '@/components/workspace-notifications';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { type BreadcrumbItem as BreadcrumbItemType, type SharedData } from '@/types';
-import { Bell, Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { useAppearance } from '@/hooks/use-appearance';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { UserMenuContent } from '@/components/user-menu-content';
@@ -22,10 +23,7 @@ export function AppSidebarHeader({ breadcrumbs = [] }: { breadcrumbs?: Breadcrum
                 <button type="button" onClick={() => updateAppearance(isDark ? 'light' : 'dark')} className="relative flex size-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'} title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}>
                     {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
                 </button>
-                <button type="button" className="relative flex size-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground" aria-label="Notifications" title="Notifications">
-                    <Bell className="size-4" />
-                    <span className="absolute right-2 top-2 size-1.5 rounded-full bg-red-500" />
-                </button>
+                <WorkspaceNotifications />
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <button type="button" className="ml-1 flex max-w-44 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-muted" aria-label="Open account menu">

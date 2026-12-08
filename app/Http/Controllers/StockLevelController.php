@@ -12,13 +12,39 @@ class StockLevelController extends Controller
 {
     public function store(Request $request): RedirectResponse
     {
-        $data = $this->validatedData($request);
-        $this->ensureBatchMatchesCommodity($data['batch_id'], $data['commodity_id']);
+        $data = $request->validate([
+            'depot_id' => ['required', 'integer', 'exists:erp_depots,id'],
+            'commodity_id' => ['required', 'integer', 'exists:erp_commodities,id'],
+            'lot_no' => ['required', 'string', 'max:255', 'unique:erp_stock_batches,lot_no'],
+            'supplier_name' => ['nullable', 'string', 'max:255'],
+            'received_at' => ['required', 'date', 'before_or_equal:today'],
+            'expires_on' => ['nullable', 'date', 'after_or_equal:received_at'],
+            'on_hand_qty' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
+            'capacity_qty' => ['nullable', 'numeric', 'min:0', 'gte:on_hand_qty', 'decimal:0,2'],
+            'reorder_point' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
+            'runway_days' => ['nullable', 'integer', 'min:0'],
+        ]);
 
         DB::transaction(function () use ($data, $request): void {
             $now = now();
+            $batchId = DB::table('erp_stock_batches')->insertGetId([
+                'lot_no' => $data['lot_no'],
+                'commodity_id' => $data['commodity_id'],
+                'supplier_name' => $data['supplier_name'] ?? null,
+                'received_at' => $data['received_at'],
+                'expires_on' => $data['expires_on'] ?? null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
             $stockId = DB::table('erp_stock_levels')->insertGetId([
-                ...$data,
+                'depot_id' => $data['depot_id'],
+                'batch_id' => $batchId,
+                'commodity_id' => $data['commodity_id'],
+                'on_hand_qty' => $data['on_hand_qty'],
+                'capacity_qty' => $data['capacity_qty'] ?? null,
+                'reorder_point' => $data['reorder_point'] ?? null,
+                'runway_days' => $data['runway_days'] ?? null,
+                'status' => $this->statusFor((float) $data['on_hand_qty'], $data['reorder_point'] ?? null),
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
@@ -29,13 +55,22 @@ class StockLevelController extends Controller
                 'module' => 'inventory',
                 'target_type' => 'erp_stock_level',
                 'target_id' => (string) $stockId,
+<<<<<<< HEAD
+                'payload' => json_encode([
+                    'batch_id' => $batchId,
+                    'depot_id' => $data['depot_id'],
+                    'quantity' => (float) $data['on_hand_qty'],
+                    'lot_no' => $data['lot_no'],
+                ], JSON_THROW_ON_ERROR),
+=======
                 'payload' => json_encode(['batch_id' => $data['batch_id'], 'depot_id' => $data['depot_id'], 'quantity' => $data['on_hand_quantity']], JSON_THROW_ON_ERROR),
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
         });
 
-        return to_route('inventory-warehouses')->with('success', 'Stock level created.');
+        return to_route('inventory-warehouses')->with('success', 'Stock receipt recorded.');
     }
 
     public function update(Request $request, int $stockLevel): RedirectResponse
@@ -101,10 +136,16 @@ class StockLevelController extends Controller
                     ->ignore($stockLevel),
             ],
             'commodity_id' => ['required', 'integer', 'exists:erp_commodities,id'],
+<<<<<<< HEAD
+            'on_hand_qty' => ['required', 'numeric', 'min:0'],
+            'capacity_qty' => ['nullable', 'numeric', 'min:0', 'gte:on_hand_qty'],
+            'reorder_point' => ['nullable', 'numeric', 'min:0'],
+=======
             'on_hand_quantity' => ['required', 'numeric', 'min:0'],
             'capacity_quantity' => ['nullable', 'numeric', 'min:0'],
             'reorder_threshold' => ['nullable', 'numeric', 'min:0'],
             'out_of_stock_threshold' => ['nullable', 'numeric', 'min:0', 'lte:reorder_threshold'],
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
             'runway_days' => ['nullable', 'integer', 'min:0'],
             'status' => ['nullable', Rule::in(['optimal', 'reorder_due', 'out_of_stock'])],
         ]);
@@ -138,5 +179,18 @@ class StockLevelController extends Controller
                 'batch_id' => 'Select a batch that belongs to the selected commodity.',
             ]);
         }
+    }
+
+    private function statusFor(float $quantity, mixed $reorderPoint): string
+    {
+        if ($quantity <= 0) {
+            return 'out_of_stock';
+        }
+
+        if ($reorderPoint !== null && $quantity <= (float) $reorderPoint) {
+            return 'reorder_due';
+        }
+
+        return 'optimal';
     }
 }

@@ -39,6 +39,14 @@ export default function Profile({ mustVerifyEmail, status }: { mustVerifyEmail: 
 
             <SettingsLayout>
                 <div className="space-y-6">
+                    {auth.user.role === null && (
+                        <div
+                            role="status"
+                            className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+                        >
+                            Your account does not have an access role yet. Contact an administrator to request workspace access.
+                        </div>
+                    )}
                     <HeadingSmall title="Profile information" description="Update your name and email address" />
 
                     <form onSubmit={submit} className="space-y-6">

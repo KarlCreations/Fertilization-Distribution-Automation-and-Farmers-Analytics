@@ -21,10 +21,33 @@ export interface NavItem {
     isActive?: boolean;
 }
 
+export interface HrWorkspaceEmployee {
+    id: number;
+    name: string;
+    employee_code: string;
+    department: string | null;
+    position: string | null;
+}
+
+export interface HrWorkspaceNotification {
+    id: string;
+    title: string;
+    description: string;
+    time: string;
+    type: 'success' | 'info' | 'warning';
+    href: string;
+}
+
+export interface HrWorkspaceData {
+    employees: HrWorkspaceEmployee[];
+    notifications: HrWorkspaceNotification[];
+}
+
 export interface SharedData {
     name: string;
     quote: { message: string; author: string };
     auth: Auth;
+    hrWorkspace?: HrWorkspaceData | null;
     notifications: {
         unreadCount: number;
         items: {
@@ -34,6 +57,7 @@ export interface SharedData {
             href: string;
             createdAt: string;
             isRead: boolean;
+            type?: string;
         }[];
     };
     flash: {

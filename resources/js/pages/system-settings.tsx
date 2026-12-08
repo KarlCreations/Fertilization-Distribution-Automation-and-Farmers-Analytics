@@ -1,3 +1,4 @@
+import { Head, usePage } from '@inertiajs/react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import {
@@ -6,8 +7,8 @@ import {
     Database,
     Download,
     FileKey2,
-    LayoutDashboard,
     Leaf,
+    Menu,
     LogOut,
     Package,
     Search,
@@ -19,7 +20,6 @@ import {
     UserCog,
     UsersRound,
     Vault,
-    WalletCards,
 } from 'lucide-react';
 
 import WorkspaceNotifications from '@/components/workspace-notifications';
