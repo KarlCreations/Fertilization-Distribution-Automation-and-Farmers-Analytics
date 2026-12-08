@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import {
     Activity,
+    AlertTriangle,
     Bell,
     BriefcaseBusiness,
     CalendarClock,
@@ -15,6 +16,7 @@ import {
     Plus,
     Search,
     ShieldCheck,
+    Truck,
     UserCheck,
     UsersRound,
     WalletCards,
@@ -24,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 
-import PowerBiReport from '@/components/power-bi-report';
+import DashboardChart, { type ChartDatum } from '@/components/dashboard-chart';
 import WorkspaceHeader from '@/components/workspace-header';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import { type SharedData } from '@/types';
@@ -32,6 +34,10 @@ import { type SharedData } from '@/types';
 type Role = 'inventory' | 'sales' | 'finance' | 'hr' | 'subsidy' | 'field_operations';
 
 type DashboardData = {
+    newRegisteredFarmers?: Array<{ id: number; full_name: string; phone: string | null; created_at: string; zone_name: string | null }>;
+    customMetrics?: Array<{ label: string; value: number; suffix: string }>;
+    alerts?: Array<{ title: string; detail: string; tone: 'critical' | 'warning' }>;
+    monthlyDemand?: Array<{ name: string; demandQuantity: number; onHandQuantity: number; status: string }>;
     metrics: {
         workforceRoster: number;
         fieldReadiness: number;
@@ -45,6 +51,14 @@ type DashboardData = {
             restDay?: number;
         };
     };
+    presentEmployees?: Array<{
+        id: number;
+        employee_code: string;
+        employee_name: string;
+        department: string | null;
+        time_in: string | null;
+        status: 'present' | 'late';
+    }>;
     pendingLeaveRequests?: Array<{
         id: number;
         employee_name: string;
@@ -89,7 +103,7 @@ type DashboardData = {
         department: string;
         total: number;
     }>;
-    zones: Array<{ id: number; name: string; zone_no: number }>;
+    zones: Array<{ id: number; name: string; zone_number: number }>;
     depots: Array<{ id: number; name: string; code: string }>;
 };
 
@@ -146,6 +160,86 @@ const dashboardContent: Record<Role, { title: string; description: string; metri
 
 const metricIcons = [UsersRound, MapPinned, ShieldCheck, FileText];
 
+function RoleCharts({ role, data }: { role: Role; data?: DashboardData }) {
+    const attendance = data?.metrics?.attendanceSummary;
+    const metricGroups = new Map<string, ChartDatum[]>();
+    for (const metric of data?.customMetrics ?? []) {
+        const unit = metric.suffix.trim();
+        const group = metricGroups.get(unit) ?? [];
+        group.push({ label: metric.label, values: [Number(metric.value)] });
+        metricGroups.set(unit, group);
+    }
+    const registrationsByZone = new Map<string, number>();
+    for (const farmer of data?.newRegisteredFarmers ?? []) {
+        const zone = farmer.zone_name || 'Unassigned';
+        registrationsByZone.set(zone, (registrationsByZone.get(zone) ?? 0) + 1);
+    }
+
+    return (
+        <section className="mt-6 grid gap-4 xl:grid-cols-2" aria-label={`${dashboardContent[role].title} charts`}>
+            {role === 'hr' ? (
+                <>
+                    <DashboardChart title="Attendance status" description="Attendance counts reported in the current dashboard summary." type="donut" series={[{ label: 'Employees' }]} data={attendance ? [
+                        { label: 'Present', values: [attendance.present] },
+                        { label: 'Late', values: [attendance.late] },
+                        { label: 'Absent', values: [attendance.absent] },
+                        { label: 'On leave', values: [attendance.onLeave] },
+                        { label: 'Rest day', values: [attendance.restDay ?? 0] },
+                    ] : []} />
+                    <DashboardChart title="Staffing by zone" description="Assigned employees in the dashboard's zone summary." series={[{ label: 'Employees' }]} data={(data?.fieldOperations ?? []).map((zone) => ({ label: zone.name, values: [Number(zone.staff_count)] }))} />
+                    <DashboardChart title="Workforce by department" description="Employee counts by department." series={[{ label: 'Employees' }]} data={(data?.departmentBreakdown ?? []).map((department) => ({ label: department.department || 'Unassigned', values: [Number(department.total)] }))} />
+                    <section className="rounded-xl border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900 xl:col-span-2" aria-labelledby="present-employees-heading">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 id="present-employees-heading" className="text-sm font-semibold text-[#101828] dark:text-white">Employees present today</h2>
+                                <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Active HR employees marked present or late in today&apos;s attendance records.</p>
+                            </div>
+                            <span className="rounded-full bg-[#ecfdf3] px-2.5 py-1 text-xs font-semibold text-[#067647] dark:bg-emerald-950/40 dark:text-emerald-300">
+                                {(data?.presentEmployees ?? []).length} present
+                            </span>
+                        </div>
+                        {(data?.presentEmployees ?? []).length === 0 ? (
+                            <p className="mt-5 rounded-lg border border-dashed border-[#d0d5dd] p-4 text-sm text-[#667085] dark:border-gray-700 dark:text-gray-400">No employees are marked present today.</p>
+                        ) : (
+                            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                {(data?.presentEmployees ?? []).map((employee) => (
+                                    <article key={employee.id} className="rounded-lg border border-[#eaecf0] p-4 dark:border-gray-800">
+                                        <div className="flex items-start justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-semibold text-[#101828] dark:text-white">{employee.employee_name}</p>
+                                                <p className="mt-1 truncate text-xs text-[#667085] dark:text-gray-400">
+                                                    {employee.employee_code} · {employee.department || 'No department'}
+                                                </p>
+                                            </div>
+                                            <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${employee.status === 'late' ? 'bg-[#fffaeb] text-[#b54708] dark:bg-amber-950/40 dark:text-amber-300' : 'bg-[#ecfdf3] text-[#067647] dark:bg-emerald-950/40 dark:text-emerald-300'}`}>
+                                                {employee.status === 'late' ? 'Late' : 'Present'}
+                                            </span>
+                                        </div>
+                                        <p className="mt-3 text-xs text-[#667085] dark:text-gray-400">Time in: {employee.time_in || 'Not recorded'}</p>
+                                    </article>
+                                ))}
+                            </div>
+                        )}
+                    </section>
+                </>
+            ) : (
+                <>
+                    {Array.from(metricGroups, ([unit, metrics]) => (
+                        <DashboardChart key={unit} title={unit ? `Operational quantities (${unit})` : 'Operational counts'} description="Current dashboard indicators, grouped by measurement unit." unit={unit || undefined} series={[{ label: 'Value' }]} data={metrics} />
+                    ))}
+                    {role === 'inventory' && <DashboardChart title="Fertilizer demand and available stock" description="Current month's demand compared with stock for the commodities listed in the demand summary." unit="units" series={[{ label: 'Demand' }, { label: 'On hand' }]} data={(data?.monthlyDemand ?? []).map((item) => ({ label: item.name, values: [Number(item.demandQuantity), Number(item.onHandQuantity)] }))} />}
+                    {role === 'subsidy' && <DashboardChart title="Pending farmer registrations by zone" description="Counts from the new registration records displayed on this dashboard." series={[{ label: 'Farmers' }]} data={Array.from(registrationsByZone, ([label, value]) => ({ label, values: [value] }))} />}
+                    {(role === 'field_operations' || role === 'inventory') && <DashboardChart title="Operational alerts" description="Number of alert notices displayed on this dashboard by severity." type="donut" series={[{ label: 'Alerts' }]} data={data?.alerts ? [
+                        { label: 'Critical', values: [data.alerts.filter((alert) => alert.tone === 'critical').length] },
+                        { label: 'Warning', values: [data.alerts.filter((alert) => alert.tone === 'warning').length] },
+                    ] : []} emptyMessage="No operational alerts to display." />}
+                    {!metricGroups.size && role !== 'inventory' && role !== 'subsidy' && role !== 'field_operations' && <DashboardChart title="Operational summary" series={[{ label: 'Records' }]} data={[]} />}
+                </>
+            )}
+        </section>
+    );
+}
+
 interface FinanceSnapshot {
     metrics: {
         contractValue: number;
@@ -160,15 +254,15 @@ interface FinanceSnapshot {
         commodity_name: string;
         cycle_name: string;
         zone_name: string | null;
-        allocated_qty: number | string;
-        disbursed_qty: number | string;
+        allocated_quantity: number | string;
+        disbursed_quantity: number | string;
     }[];
     tradeContracts: {
         id: number;
         contract_ref: string;
         contract_type: string;
         status: string;
-        volume_mt: number | string | null;
+        volume_quantity: number | string | null;
         counterparty: string | null;
         commodity_name: string;
         contract_value: number;
@@ -322,6 +416,13 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 </article>
                             ))}
                         </section>
+                        <section className="mt-6 grid gap-4 xl:grid-cols-2" aria-label="Finance charts">
+                            <DashboardChart title="Quota fulfillment" description="Total quota quantities across all farmer allocations." type="donut" unit="MT" series={[{ label: 'Quantity' }]} data={[
+                                { label: 'Disbursed', values: [Number(financeData.metrics.disbursedMt)] },
+                                { label: 'Remaining', values: [Number(financeData.metrics.remainingMt)] },
+                            ]} />
+                            <DashboardChart title="Trade contract value" description="Recorded value of each contract in the current dashboard view; currency unspecified." series={[{ label: 'Contract value' }]} data={filteredContracts.map((contract) => ({ label: contract.contract_ref, values: [Number(contract.contract_value)] }))} />
+                        </section>
                         <div className="mt-5 grid gap-5 xl:grid-cols-2">
                             <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white">
                                 <div className="flex items-center justify-between gap-3 p-5">
@@ -347,9 +448,9 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                                 <tr key={quota.id} className="border-t border-[#eaecf0] text-[#475467]">
                                                     <td className="px-4 py-3 font-medium text-[#101828]">{quota.farmer_name}</td>
                                                     <td className="px-4 py-3">{quota.commodity_name}</td>
-                                                    <td className="px-4 py-3">{number(Number(quota.allocated_qty))} MT</td>
+                                                    <td className="px-4 py-3">{number(Number(quota.allocated_quantity))} MT</td>
                                                     <td className="px-4 py-3">
-                                                        {number(Number(quota.allocated_qty) - Number(quota.disbursed_qty))} MT
+                                                        {number(Number(quota.allocated_quantity) - Number(quota.disbursed_quantity))} MT
                                                     </td>
                                                 </tr>
                                             ))}
@@ -386,7 +487,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                                     <td className="px-4 py-3">{contract.counterparty || 'Not specified'}</td>
                                                     <td className="px-4 py-3 capitalize">{contract.status}</td>
                                                     <td className="px-4 py-3">
-                                                        {contract.volume_mt === null ? '—' : `${number(Number(contract.volume_mt))} MT`}
+                                                        {contract.volume_quantity === null ? '—' : `${number(Number(contract.volume_quantity))} MT`}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -445,11 +546,15 @@ function EmptyPanel({ title, icon: Icon }: { title: string; icon: typeof Databas
     );
 }
 
-export default function RoleDashboard({ role, dashboardData }: { role: Role; dashboardData?: DashboardData }) {
+export default function RoleDashboard({ role, dashboardData, financeData }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot }) {
     const { flash } = usePage<SharedData & { flash?: { success?: string } }>().props;
     const content = dashboardContent[role];
 
     const [showActionModal, setShowActionModal] = useState(false);
+    const [fieldOperationsPage, setFieldOperationsPage] = useState(1);
+    const fieldOperationsPageSize = 10;
+    const fieldOperations = dashboardData?.fieldOperations ?? [];
+    const fieldOperationsPageCount = Math.max(1, Math.ceil(fieldOperations.length / fieldOperationsPageSize));
     const {
         data: actionData,
         setData: setActionData,
@@ -462,6 +567,10 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
         zone_id: '',
         details: '',
     });
+
+    if (role === 'finance' && financeData) {
+        return <FinanceDashboard financeData={financeData} />;
+    }
 
     const handleCreateAction = (e: React.FormEvent) => {
         e.preventDefault();
@@ -526,7 +635,20 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
 
                         {/* Top KPI Cards */}
                         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            {role === 'hr' && dashboardData ? (
+                            {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.customMetrics ? (
+                                dashboardData.customMetrics.map((metric, index) => (
+                                    <div key={metric.label} className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
+                                        <div className="flex items-start justify-between">
+                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">{metric.label}</p>
+                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:text-blue-400">
+                                                {[Warehouse, Truck, Activity, Database][index] && (() => { const Icon = [Warehouse, Truck, Activity, Database][index]; return <Icon className="size-4" />; })()}
+                                            </span>
+                                        </div>
+                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">{metric.value.toLocaleString()}{metric.suffix}</p>
+                                        <p className="mt-2 text-xs text-[#067647] dark:text-emerald-400">Live from ERP database</p>
+                                    </div>
+                                ))
+                            ) : role === 'hr' && dashboardData ? (
                                 <>
                                     <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
                                         <div className="flex items-start justify-between">
@@ -617,12 +739,63 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
                             )}
                         </section>
 
-                        <div className="mt-6">
-                            <PowerBiReport title={`${content.title} analytics`} />
-                        </div>
+                        <RoleCharts role={role} data={dashboardData} />
+
+                        {role === 'inventory' && dashboardData?.monthlyDemand && (
+                            <section className="mt-6 rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div>
+                                        <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Top 10 fertilizer demand this month</h2>
+                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Monthly demand summary for replenishment planning. Sales records are not shown.</p>
+                                    </div>
+                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">Read-only demand signal</span>
+                                </div>
+                                <div className="mt-4 grid gap-2 md:grid-cols-2">
+                                    {dashboardData.monthlyDemand.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2">No fertilizer demand recorded this month.</p> : dashboardData.monthlyDemand.map((item, index) => <div key={item.name} className="flex items-center gap-3 rounded-md bg-[#f9fafb] p-3 dark:bg-gray-800/60"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#eff4ff] text-xs font-semibold text-[#175cd3]">{index + 1}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[#344054] dark:text-gray-200">{item.name}</p><p className="mt-1 text-[11px] text-[#667085] dark:text-gray-400">{item.demandQuantity.toLocaleString()} units demanded · {item.onHandQuantity.toLocaleString()} on hand</p></div><span className={`shrink-0 text-[10px] font-semibold ${item.status === 'Reorder recommended' ? 'text-[#b54708]' : 'text-[#067647]'}`}>{item.status}</span></div>)}
+                                </div>
+                            </section>
+                        )}
+
+                        {role === 'subsidy' && dashboardData?.newRegisteredFarmers && (
+                            <section className="mt-6 rounded-lg border border-[#b2ddff] bg-white p-5 shadow-sm dark:border-blue-900 dark:bg-gray-900">
+                                <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                                    <div>
+                                        <h2 className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white"><UserCheck className="size-4 text-[#175cd3]" /> New farmer registrations</h2>
+                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Farmers waiting for profile and identity validation.</p>
+                                    </div>
+                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{dashboardData.newRegisteredFarmers.length} pending</span>
+                                </div>
+                                <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                                    {dashboardData.newRegisteredFarmers.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2 xl:col-span-3">No new farmer registrations require review.</p> : dashboardData.newRegisteredFarmers.map((farmer) => <div key={farmer.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 dark:border-gray-800 dark:bg-gray-800/60"><p className="text-sm font-semibold text-[#101828] dark:text-white">{farmer.full_name}</p><p className="mt-1 text-xs text-[#667085] dark:text-gray-400">{farmer.phone || 'No phone provided'} · {farmer.zone_name || 'No zone assigned'}</p><p className="mt-2 text-[11px] text-[#98a2b3] dark:text-gray-500">Registered {new Date(farmer.created_at).toLocaleDateString()}</p></div>)}
+                                </div>
+                            </section>
+                        )}
 
                         {/* Panels section */}
-                        {role === 'hr' && dashboardData ? (
+                        {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.alerts ? (
+                            <div className="mt-6 grid gap-6 xl:grid-cols-2">
+                                <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <AlertTriangle className="size-4 text-[#b54708]" /> Critical alerts
+                                    </div>
+                                    <div className="mt-4 space-y-3">
+                                        {dashboardData.alerts.length === 0 ? <p className="py-6 text-center text-xs text-[#667085]">No critical alerts. Operations are within current thresholds.</p> : dashboardData.alerts.map((alert, index) => (
+                                            <div key={`${alert.title}-${index}`} className={`rounded-md border p-3 text-xs ${alert.tone === 'critical' ? 'border-[#fecdca] bg-[#fff5f4]' : 'border-[#fedf89] bg-[#fffaeb]'}`}>
+                                                <p className="font-semibold text-[#344054]">{alert.title}</p>
+                                                <p className="mt-1 text-[#667085]">{alert.detail}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </section>
+                                <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <Truck className="size-4 text-[#175cd3]" /> Distribution readiness
+                                    </div>
+                                    <p className="mt-4 text-sm leading-6 text-[#667085]">Use the fulfillment KPI and alert queue to prioritize farmer allocations, dispatches, and depot replenishment before they become service failures.</p>
+                                    <Link href={route(role === 'inventory' ? 'inventory-warehouses' : role === 'field_operations' || role === 'subsidy' ? 'field-activities.index' : 'farmer-management-dashboard')} className="mt-4 inline-flex text-xs font-semibold text-[#175cd3] hover:underline">Open operational workspace →</Link>
+                                </section>
+                            </div>
+                        ) : role === 'hr' && dashboardData ? (
                             <div className="mt-6 grid gap-6 xl:grid-cols-2">
                                 {/* Pending Leave Requests Panel */}
                                 <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
@@ -767,7 +940,7 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
                                         Field operations & zone allocation
                                     </div>
                                     <div className="mt-4 space-y-3">
-                                        {dashboardData.fieldOperations.map((zone) => (
+                                        {fieldOperations.slice((fieldOperationsPage - 1) * fieldOperationsPageSize, fieldOperationsPage * fieldOperationsPageSize).map((zone) => (
                                             <div
                                                 key={zone.id}
                                                 className="flex items-center justify-between rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 text-xs dark:border-gray-800 dark:bg-gray-800/60"
@@ -782,6 +955,15 @@ export default function RoleDashboard({ role, dashboardData }: { role: Role; das
                                             </div>
                                         ))}
                                     </div>
+                                    {fieldOperations.length > fieldOperationsPageSize && (
+                                        <div className="mt-4 flex items-center justify-between border-t border-[#eaecf0] pt-3 text-xs dark:border-gray-800">
+                                            <span className="text-[#667085] dark:text-gray-400">Page {fieldOperationsPage} of {fieldOperationsPageCount}</span>
+                                            <div className="flex gap-2">
+                                                <button type="button" onClick={() => setFieldOperationsPage((page) => Math.max(1, page - 1))} disabled={fieldOperationsPage === 1} className="rounded-md border border-[#d0d5dd] px-2.5 py-1.5 font-medium disabled:opacity-40 dark:border-gray-700">Previous</button>
+                                                <button type="button" onClick={() => setFieldOperationsPage((page) => Math.min(fieldOperationsPageCount, page + 1))} disabled={fieldOperationsPage === fieldOperationsPageCount} className="rounded-md border border-[#d0d5dd] px-2.5 py-1.5 font-medium disabled:opacity-40 dark:border-gray-700">Next</button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </section>
                             </div>
                         ) : (

@@ -5,30 +5,50 @@ import {
     Building2,
     ClipboardList,
     Download,
-    FileCheck2,
-    Gauge,
+    LayoutDashboard,
     Leaf,
     MapPin,
     Plus,
     Radio,
     ReceiptText,
     Search,
+    Settings,
     ShieldCheck,
     SlidersHorizontal,
+    Sprout,
     Truck,
+<<<<<<< HEAD
+=======
+    UsersRound,
+    WalletCards,
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
     Warehouse,
+    LogOut,
 } from 'lucide-react';
 
 import WorkspaceNotifications from '@/components/workspace-notifications';
 import WorkspaceHelpButton from '@/components/workspace-help-button';
 import WorkspaceSidebar, { WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
+import ListPagination from '@/components/list-pagination';
 import CrudManager from '@/components/crud-manager';
 import InventoryAnalyticsCharts from '@/components/inventory-analytics-charts';
 import StockMovementDialog from '@/components/stock-movement-dialog';
 import StockReceiptDialog from '@/components/stock-receipt-dialog';
 import { type SharedData } from '@/types';
 
+<<<<<<< HEAD
+=======
+const metrics = [
+    { key: 'stockOnHand', label: 'Stock on hand (MT)', icon: Boxes, tone: 'bg-[#eff8ff] text-[#175cd3]' },
+    { key: 'incomingStock', label: 'Incoming stock (MT)', icon: Package, tone: 'bg-[#ecfdf3] text-[#067647]' },
+    { key: 'outgoingStock', label: 'Outgoing stock (MT)', icon: Truck, tone: 'bg-[#fff6ed] text-[#c4320a]' },
+    { key: 'reorderAlerts', label: 'Reorder alerts', icon: ShieldCheck, tone: 'bg-[#fff1f0] text-[#d92d20]' },
+    { key: 'batchCount', label: 'Stock batches', icon: Truck, tone: 'bg-[#eff4ff] text-[#175cd3]' },
+    { key: 'depotCount', label: 'Active depots', icon: RefreshCw, tone: 'bg-[#ecfdf3] text-[#067647]' },
+];
+
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
 function Panel({
     title,
     icon: Icon,
@@ -75,6 +95,7 @@ type StockRecord = {
     category: string;
     unit: string;
     depot_name: string;
+<<<<<<< HEAD
     lot_no: string;
     supplier_name: string | null;
     received_at: string | null;
@@ -82,23 +103,46 @@ type StockRecord = {
     on_hand_qty: number;
     capacity_qty: number | null;
     reorder_point: number | null;
+=======
+    lot_number: string;
+    on_hand_quantity: number;
+    capacity_quantity: number | null;
+    reorder_threshold: number | null;
+    out_of_stock_threshold: number | null;
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
     runway_days: number | null;
     status: string | null;
 };
-type DepotUtilization = { id: number; name: string; capacity_mt: number | null; on_hand_qty: number };
+type DepotUtilization = { id: number; name: string; capacity_mt: number | null; on_hand_quantity: number };
 type InventoryEvent = {
     id: number;
+<<<<<<< HEAD
     action: 'received' | 'transferred' | 'reconciled';
+=======
+    action: 'received' | 'outgoing_recorded' | 'transferred' | 'reconciled';
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
     target_id: string | null;
     payload: Record<string, unknown>;
     created_at: string;
     user_name: string;
+};
+type CommodityRecord = {
+    id: number;
+    sku: string;
+    name: string;
+    category: string;
+    grade: string | null;
+    unit: string;
+    is_hazardous: boolean;
+    is_active: boolean;
+    approval_status: string;
 };
 
 function exportStockRecords(records: StockRecord[]) {
     const columns: { label: string; value: (record: StockRecord) => string | number }[] = [
         { label: 'SKU', value: (record) => record.sku },
         { label: 'Commodity', value: (record) => record.commodity_name },
+<<<<<<< HEAD
         { label: 'Category', value: (record) => record.category },
         { label: 'Batch', value: (record) => record.lot_no },
         { label: 'Depot', value: (record) => record.depot_name },
@@ -106,6 +150,13 @@ function exportStockRecords(records: StockRecord[]) {
         { label: 'On hand', value: (record) => record.on_hand_qty },
         { label: 'Capacity', value: (record) => record.capacity_qty ?? '' },
         { label: 'Reorder point', value: (record) => record.reorder_point ?? '' },
+=======
+        { label: 'Batch', value: (record) => record.lot_number },
+        { label: 'Depot', value: (record) => record.depot_name },
+        { label: 'On hand (MT)', value: (record) => record.on_hand_quantity },
+        { label: 'Capacity (MT)', value: (record) => record.capacity_quantity ?? '' },
+        { label: 'Reorder point (MT)', value: (record) => record.reorder_threshold ?? '' },
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
         { label: 'Runway (days)', value: (record) => record.runway_days ?? '' },
         { label: 'Received', value: (record) => record.received_at ?? '' },
         { label: 'Expires', value: (record) => record.expires_on ?? '' },
@@ -162,6 +213,7 @@ export default function InventoryWarehouses({
     latestReconciliation,
     commodities,
     batches,
+    commodityRecords,
 }: {
     inventoryMetrics: Record<string, number>;
     stockRecords: StockRecord[];
@@ -169,10 +221,17 @@ export default function InventoryWarehouses({
     depotUtilization: DepotUtilization[];
     recentInventoryEvents: InventoryEvent[];
     latestReconciliation: { created_at: string; target_id: string | null; user_name: string | null } | null;
+<<<<<<< HEAD
     commodities: { id: number; name: string; sku: string; category: string; unit: string }[];
     batches: { id: number; lot_no: string; commodity_id: number }[];
+=======
+    commodities: { id: number; name: string; sku: string }[];
+    batches: { id: number; lot_number: string; commodity_id: number }[];
+    commodityRecords: CommodityRecord[];
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
 }) {
     const { auth } = usePage<SharedData>().props;
+    const isExecutiveReadOnly = auth.user.role === 'executive';
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
     const stockColumns = ['Commodity & batch', 'Depot', 'Received / expiry', 'Capacity / reorder', 'On hand', 'Runway / status'];
 
@@ -187,6 +246,7 @@ export default function InventoryWarehouses({
     const [depotFilter, setDepotFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [showStatusFilter, setShowStatusFilter] = useState(false);
+<<<<<<< HEAD
     const receiptCohortRecords = useMemo(() => {
         if (receiptPeriod === 'all') {
             return stockRecords;
@@ -207,6 +267,9 @@ export default function InventoryWarehouses({
             return receivedAt >= startDate && receivedAt <= now;
         });
     }, [receiptPeriod, stockRecords]);
+=======
+    const [stockPage, setStockPage] = useState(1);
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
     const filteredStockRecords = useMemo(() => {
         const query = search.trim().toLocaleLowerCase();
 
@@ -215,8 +278,12 @@ export default function InventoryWarehouses({
                 stock.sku,
                 stock.commodity_name,
                 stock.depot_name,
+<<<<<<< HEAD
                 stock.lot_no,
                 stock.category,
+=======
+                stock.lot_number,
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                 stock.status ?? '',
             ].some((value) => value.toLocaleLowerCase().includes(query));
 
@@ -244,7 +311,7 @@ export default function InventoryWarehouses({
         return expiresOn >= today && expiresOn <= expiryHorizon;
     });
     const totalDepotCapacity = depotUtilization.reduce((total, depot) => total + (depot.capacity_mt ?? 0), 0);
-    const totalDepotStock = depotUtilization.reduce((total, depot) => total + depot.on_hand_qty, 0);
+    const totalDepotStock = depotUtilization.reduce((total, depot) => total + depot.on_hand_quantity, 0);
     const networkCapacityPercentage = totalDepotCapacity > 0 ? Math.min((totalDepotStock / totalDepotCapacity) * 100, 100) : null;
     const transferCount = inventoryMetrics.transferCount ?? 0;
     const reconciliationCount = inventoryMetrics.reconciliationCount ?? 0;
@@ -307,6 +374,7 @@ export default function InventoryWarehouses({
                             <div className="flex flex-wrap gap-2">
                                 <button
                                     type="button"
+                                    hidden={isExecutiveReadOnly}
                                     onClick={() => setWorkflow('transfer')}
                                     className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] bg-white px-3 text-sm font-medium text-[#344054]"
                                 >
@@ -315,6 +383,7 @@ export default function InventoryWarehouses({
                                 </button>
                                 <button
                                     type="button"
+                                    hidden={isExecutiveReadOnly}
                                     onClick={() => setWorkflow('reconcile')}
                                     className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] bg-white px-3 text-sm font-medium text-[#344054]"
                                 >
@@ -323,7 +392,12 @@ export default function InventoryWarehouses({
                                 </button>
                                 <button
                                     type="button"
+<<<<<<< HEAD
                                     onClick={() => setShowReceiptDialog(true)}
+=======
+                                    hidden={isExecutiveReadOnly}
+                                    onClick={() => document.getElementById('add-stock-crud')?.click()}
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                                     className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
                                 >
                                     <Plus className="size-4" />
@@ -392,6 +466,25 @@ export default function InventoryWarehouses({
                             periodLabel={periodLabel}
                         />
                         <CrudManager
+                            id="fertilizer-crud"
+                            title="Commodity"
+                            records={commodityRecords}
+                            createUrl={route('commodities.store')}
+                            updateUrl={(id) => route('commodities.update', { commodity: id })}
+                            deleteUrl={(id) => route('commodities.destroy', { commodity: id })}
+                            emptyMessage="No commodity master records yet."
+                            fields={[
+                                { name: 'sku', label: 'SKU', readOnly: true, readOnlyOnEdit: true, hideOnCreate: true },
+                                { name: 'name', label: 'Fertilizer name', required: true },
+                                { name: 'category', label: 'Commodity type', type: 'select', required: true, options: [{ label: 'Fertilizer', value: 'fertilizer' }, { label: 'Sugar product', value: 'sugar_product' }] },
+                                { name: 'grade', label: 'Grade' },
+                                { name: 'unit', label: 'Unit', required: true },
+                                { name: 'is_hazardous', label: 'Hazardous', type: 'checkbox' },
+                                { name: 'is_active', label: 'Approved / active', type: 'checkbox', readOnly: true },
+                                { name: 'approval_status', label: 'Approval status', readOnly: true, hideOnCreate: true },
+                            ]}
+                        />
+                        <CrudManager
                             id="stock-crud"
                             title="Stock level"
                             records={stockRecords}
@@ -401,22 +494,21 @@ export default function InventoryWarehouses({
                             canCreate={false}
                             fields={[
                                 { name: 'depot_id', label: 'Depot', type: 'select', required: true, displayName: 'depot_name', options: depots.map((depot) => ({ label: depot.name, value: depot.id })) },
+<<<<<<< HEAD
                                 { name: 'commodity_id', label: 'Commodity', type: 'select', required: true, displayName: 'commodity_name', options: commodities.map((commodity) => ({ label: `${commodity.sku} · ${commodity.name} (${commodity.unit})`, value: commodity.id })) },
                                 { name: 'batch_id', label: 'Stock batch', type: 'select', required: true, displayName: 'lot_no', options: batches.map((batch) => ({ label: batch.lot_no, value: batch.id })) },
                                 { name: 'on_hand_qty', label: 'On-hand quantity', type: 'number', required: true },
                                 { name: 'capacity_qty', label: 'Capacity', type: 'number' },
                                 { name: 'reorder_point', label: 'Reorder point', type: 'number' },
+=======
+                                { name: 'commodity_id', label: 'Commodity', type: 'select', required: true, displayName: 'commodity_name', options: commodities.map((commodity) => ({ label: `${commodity.sku} · ${commodity.name}`, value: commodity.id })) },
+                                { name: 'batch_id', label: 'Stock batch', type: 'select', required: true, displayName: 'lot_number', options: batches.map((batch) => ({ label: batch.lot_number, value: batch.id })) },
+                                { name: 'on_hand_quantity', label: 'On-hand quantity (MT)', type: 'number', required: true },
+                                { name: 'capacity_quantity', label: 'Capacity (MT)', type: 'number' },
+                                { name: 'reorder_threshold', label: 'Low-stock threshold (MT)', type: 'number' },
+                                { name: 'out_of_stock_threshold', label: 'Out-of-stock threshold (MT)', type: 'number' },
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                                 { name: 'runway_days', label: 'Runway (days)', type: 'number' },
-                                {
-                                    name: 'status',
-                                    label: 'Stock status',
-                                    type: 'select',
-                                    options: [
-                                        { label: 'Optimal', value: 'optimal' },
-                                        { label: 'Reorder due', value: 'reorder_due' },
-                                        { label: 'Out of stock', value: 'out_of_stock' },
-                                    ],
-                                },
                             ]}
                         />
                         <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -507,8 +599,13 @@ export default function InventoryWarehouses({
                                     <div className="border-t border-[#eaecf0] px-5 py-3 text-xs text-[#667085]">
                                         Reporting period: {receiptPeriod === 'all' ? 'all receipt dates' : receiptPeriod === 'year' ? 'this year' : `last ${receiptPeriod} days`}. Stock quantities are displayed in each commodity's unit basis.
                                     </div>
+<<<<<<< HEAD
                                     <div className="overflow-x-auto">
                                         <table className="w-full min-w-[940px] text-left">
+=======
+                                    <div className="max-h-[620px] overflow-auto">
+                                        <table className="w-full min-w-[760px] text-left">
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                                             <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
                                                 <tr>
                                                     {stockColumns.map((column) => (
@@ -529,10 +626,11 @@ export default function InventoryWarehouses({
                                                             />
                                                         </td>
                                                     </tr>
-                                                ) : filteredStockRecords.map((stock) => (
+                                                ) : filteredStockRecords.slice((stockPage - 1) * 20, stockPage * 20).map((stock) => (
                                                     <tr key={stock.id} className="text-xs text-[#475467]">
                                                         <td className="px-5 py-4">
                                                             <p className="font-medium text-[#101828]">{stock.sku} · {stock.commodity_name}</p>
+<<<<<<< HEAD
                                                             <p className="mt-1 text-[#98a2b3]">{stock.lot_no} · {isFertilizer(stock) ? 'Fertilizer' : 'General stock'}</p>
                                                         </td>
                                                         <td className="px-5 py-4">{stock.depot_name}</td>
@@ -549,6 +647,13 @@ export default function InventoryWarehouses({
                                                             </p>
                                                         </td>
                                                         <td className="px-5 py-4 font-medium text-[#101828]">{Number(stock.on_hand_qty).toLocaleString()} {stock.unit}</td>
+=======
+                                                            <p className="mt-1 text-[#98a2b3]">{stock.lot_number}</p>
+                                                        </td>
+                                                        <td className="px-5 py-4">{stock.depot_name}</td>
+                                                        <td className="px-5 py-4">{stock.capacity_quantity ?? '—'} MT / reorder {stock.reorder_threshold ?? '—'} MT</td>
+                                                        <td className="px-5 py-4 font-medium text-[#101828]">{Number(stock.on_hand_quantity).toLocaleString()} MT</td>
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                                                         <td className="px-5 py-4">{stock.runway_days ?? '—'} days · {stock.status ?? 'available'}</td>
                                                     </tr>
                                                 ))}
@@ -556,7 +661,12 @@ export default function InventoryWarehouses({
                                         </table>
                                     </div>
                                     <div className="flex items-center justify-between border-t border-[#eaecf0] px-5 py-4 text-xs text-[#98a2b3]">
+<<<<<<< HEAD
                                         <span>{filteredStockRecords.length} of {receiptCohortRecords.length} stock records in this reporting period.</span>
+=======
+                                        <span>{stockRecords.length} stock records loaded from SQLite.</span>
+                                        <ListPagination total={filteredStockRecords.length} page={stockPage} onPageChange={setStockPage} />
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                                     </div>
                                 </Panel>
                                 <Panel title="Depot capacity & stock movement" icon={MapPin}>
@@ -566,7 +676,7 @@ export default function InventoryWarehouses({
                                             <p className="text-[10px] text-[#98a2b3]">Capacity utilization uses MT-basis stock only.</p>
                                             {depotUtilization.map((depot) => {
                                                 const percent = depot.capacity_mt && depot.capacity_mt > 0
-                                                    ? Math.min((depot.on_hand_qty / depot.capacity_mt) * 100, 100)
+                                                    ? Math.min((depot.on_hand_quantity / depot.capacity_mt) * 100, 100)
                                                     : null;
 
                                                 return (
@@ -574,7 +684,7 @@ export default function InventoryWarehouses({
                                                         <div className="mb-1 flex justify-between gap-2 text-xs">
                                                             <span className="truncate text-[#344054]">{depot.name}</span>
                                                             <span className="shrink-0 text-[#667085]">
-                                                                {depot.on_hand_qty.toLocaleString()} MT
+                                                                {depot.on_hand_quantity.toLocaleString()} MT
                                                                 {depot.capacity_mt === null ? '' : ` / ${depot.capacity_mt.toLocaleString()} MT`}
                                                             </span>
                                                         </div>
@@ -615,8 +725,23 @@ export default function InventoryWarehouses({
                                                         </p>
                                                         <p className="mt-1 text-[10px] text-[#98a2b3]">By {event.user_name}</p>
                                                     </div>
+<<<<<<< HEAD
                                                 );
                                             })}
+=======
+                                                    <p className="mt-1 text-xs text-[#667085]">
+                                                        {event.action === 'transferred'
+                                                            ? `${String(event.payload.quantity ?? 0)} MT · depot ${String(event.payload.source_depot_id ?? '—')} to ${String(event.payload.destination_depot_id ?? '—')}`
+                                                            : event.action === 'outgoing_recorded'
+                                                                ? `${String(event.payload.quantity ?? 0)} MT dispatched · delivery ${String(event.payload.delivery_status ?? 'pending')}`
+                                                                : event.action === 'received'
+                                                                    ? `${String(event.payload.quantity ?? 0)} MT received into stock`
+                                                                    : `Stock #${event.target_id ?? '—'} · ${String(event.payload.previous_qty ?? 0)} → ${String(event.payload.counted_qty ?? 0)} MT`}
+                                                    </p>
+                                                    <p className="mt-1 text-[10px] text-[#98a2b3]">By {event.user_name}</p>
+                                                </div>
+                                            ))}
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                                         </div>
                                     </div>
                                 </Panel>
@@ -652,10 +777,14 @@ export default function InventoryWarehouses({
                                                 {reorderRecords.slice(0, 5).map((stock) => (
                                                     <div key={stock.id} className="flex items-center justify-between gap-3 rounded-md bg-[#fffaeb] p-3">
                                                         <div className="min-w-0">
-                                                            <p className="truncate text-xs font-medium text-[#344054]">{stock.commodity_name} · {stock.lot_no}</p>
+                                                            <p className="truncate text-xs font-medium text-[#344054]">{stock.commodity_name} · {stock.lot_number}</p>
                                                             <p className="mt-1 truncate text-[10px] text-[#667085]">{stock.depot_name}</p>
                                                         </div>
+<<<<<<< HEAD
                                                         <span className="shrink-0 text-xs font-semibold text-[#b54708]">{Number(stock.on_hand_qty).toLocaleString()} {stock.unit}</span>
+=======
+                                                        <span className="shrink-0 text-xs font-semibold text-[#b54708]">{Number(stock.on_hand_quantity).toLocaleString()} MT</span>
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                                                     </div>
                                                 ))}
                                                 <button
@@ -669,55 +798,35 @@ export default function InventoryWarehouses({
                                         )}
                                     </div>
                                 </Panel>
-                                <Panel title="Silo & sensor telemetry" icon={Gauge}>
+                                <Panel title="Network capacity" icon={Warehouse}>
                                     <div className="px-5 pb-5">
-                                        <EmptyState
-                                            title="No sensor streams connected"
-                                            description="No sensor integration is configured. Stock totals and depot utilization remain live from SQLite."
-                                            className="h-44"
-                                        />
+                                        <p className="text-2xl font-semibold text-[#101828]">
+                                            {networkCapacityPercentage === null ? 'Not configured' : `${networkCapacityPercentage.toFixed(1)}%`}
+                                        </p>
+                                        <p className="mt-2 text-xs text-[#667085]">
+                                            {totalDepotStock.toLocaleString()} MT on hand across {depotUtilization.length} depots
+                                            {totalDepotCapacity > 0 ? ` · ${totalDepotCapacity.toLocaleString()} MT total capacity` : ''}
+                                        </p>
                                     </div>
                                 </Panel>
-                                <Panel title="Weighbridge & slip stream" icon={FileCheck2}>
+                                <Panel title="Gate-to-gate movement" icon={Truck}>
                                     <div className="px-5 pb-5">
-                                        <EmptyState
-                                            title="No weighbridge slips"
-                                            description="No weighbridge provider is configured. Stock receipts and transfers are recorded from the inventory workspace."
-                                            className="h-44"
-                                        />
+                                        <p className="text-2xl font-semibold text-[#101828]">{transferCount.toLocaleString()}</p>
+                                        <p className="mt-2 text-xs text-[#667085]">Completed stock transfers recorded in the audit ledger</p>
+                                    </div>
+                                </Panel>
+                                <Panel title="Reconciliation status" icon={ShieldCheck}>
+                                    <div className="px-5 pb-5">
+                                        <p className="text-2xl font-semibold text-[#101828]">{reconciliationCount.toLocaleString()}</p>
+                                        <p className="mt-2 text-xs text-[#667085]">
+                                            {latestReconciliation
+                                                ? `Last count ${new Date(latestReconciliation.created_at).toLocaleString()} by ${latestReconciliation.user_name ?? 'System'}`
+                                                : 'No physical counts have been reconciled yet'}
+                                        </p>
                                     </div>
                                 </Panel>
                             </aside>
                         </div>
-                        <section className="mt-4 grid gap-4 lg:grid-cols-3">
-                            <Panel title="Network capacity" icon={Warehouse}>
-                                <div className="px-5 pb-5">
-                                    <p className="text-2xl font-semibold text-[#101828]">
-                                        {networkCapacityPercentage === null ? 'Not configured' : `${networkCapacityPercentage.toFixed(1)}%`}
-                                    </p>
-                                    <p className="mt-2 text-xs text-[#667085]">
-                                        {totalDepotStock.toLocaleString()} MT on hand across {depotUtilization.length} depots
-                                        {totalDepotCapacity > 0 ? ` · ${totalDepotCapacity.toLocaleString()} MT total capacity` : ''}
-                                    </p>
-                                </div>
-                            </Panel>
-                            <Panel title="Gate-to-gate movement" icon={Truck}>
-                                <div className="px-5 pb-5">
-                                    <p className="text-2xl font-semibold text-[#101828]">{transferCount.toLocaleString()}</p>
-                                    <p className="mt-2 text-xs text-[#667085]">Completed stock transfers recorded in the audit ledger</p>
-                                </div>
-                            </Panel>
-                            <Panel title="Reconciliation status" icon={ShieldCheck}>
-                                <div className="px-5 pb-5">
-                                    <p className="text-2xl font-semibold text-[#101828]">{reconciliationCount.toLocaleString()}</p>
-                                    <p className="mt-2 text-xs text-[#667085]">
-                                        {latestReconciliation
-                                            ? `Last count ${new Date(latestReconciliation.created_at).toLocaleString()} by ${latestReconciliation.user_name ?? 'System'}`
-                                            : 'No physical counts have been reconciled yet'}
-                                    </p>
-                                </div>
-                            </Panel>
-                        </section>
                     </main>
                 </div>
             </div>

@@ -28,13 +28,13 @@ class UpdateSaleRequest extends FormRequest
         return [
             'sale_date' => ['required', 'date', 'before_or_equal:today'],
             'farmer_id' => ['required', 'integer', Rule::exists('erp_farmers', 'id')],
-            'commodity_id' => ['required', 'integer', Rule::exists('erp_commodities', 'id')],
+            'commodity_id' => ['required', 'integer', Rule::exists('erp_commodities', 'id')->where(fn ($query) => $query->whereIn('category', ['sugar_product', 'fertilizer'])->where('is_active', true))],
             'depot_id' => ['required', 'integer', Rule::exists('erp_depots', 'id')],
             'zone_id' => ['required', 'integer', Rule::exists('erp_zones', 'id')],
             'distributor' => ['required', 'string', 'max:255'],
             'quantity' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
-            'unit_price' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
-            'amount_paid' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
+            'price_per_unit' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
+            'paid_amount' => ['nullable', 'numeric', 'min:0', 'decimal:0,2'],
             'payment_status' => ['required', Rule::in(['paid', 'partial', 'unpaid'])],
             'confirm_duplicate' => ['nullable', 'boolean'],
         ];
@@ -46,24 +46,24 @@ class UpdateSaleRequest extends FormRequest
     public function after(): array
     {
         return [function (Validator $validator): void {
-            if ($validator->errors()->hasAny(['sale_date', 'farmer_id', 'commodity_id', 'depot_id', 'quantity', 'unit_price', 'payment_status'])) {
+            if ($validator->errors()->hasAny(['sale_date', 'farmer_id', 'commodity_id', 'depot_id', 'quantity', 'price_per_unit', 'payment_status'])) {
                 return;
             }
 
-            $total = round((float) $this->input('quantity') * (float) $this->input('unit_price'), 2);
-            $amountPaid = (float) $this->input('amount_paid', 0);
+            $total = round((float) $this->input('quantity') * (float) $this->input('price_per_unit'), 2);
+            $amountPaid = (float) $this->input('paid_amount', 0);
             $paymentStatus = $this->string('payment_status')->toString();
 
             if ($paymentStatus === 'paid' && round($amountPaid, 2) !== $total) {
-                $validator->errors()->add('amount_paid', 'A paid sale must show the full amount received.');
+                $validator->errors()->add('paid_amount', 'A paid sale must show the full amount received.');
             }
 
             if ($paymentStatus === 'unpaid' && $amountPaid !== 0.0) {
-                $validator->errors()->add('amount_paid', 'An unpaid sale cannot include an amount received.');
+                $validator->errors()->add('paid_amount', 'An unpaid sale cannot include an amount received.');
             }
 
             if ($paymentStatus === 'partial' && ($amountPaid <= 0 || $amountPaid >= $total)) {
-                $validator->errors()->add('amount_paid', 'For a partial payment, enter an amount greater than zero and less than the sale total.');
+                $validator->errors()->add('paid_amount', 'For a partial payment, enter an amount greater than zero and less than the sale total.');
             }
 
             if ($this->boolean('confirm_duplicate')) {
@@ -77,7 +77,7 @@ class UpdateSaleRequest extends FormRequest
                 ->where('commodity_id', $this->integer('commodity_id'))
                 ->where('depot_id', $this->integer('depot_id'))
                 ->where('quantity', $this->input('quantity'))
-                ->where('unit_price', $this->input('unit_price'))
+                ->where('price_per_unit', $this->input('price_per_unit'))
                 ->where('id', '!=', $sale instanceof Sale ? $sale->id : 0)
                 ->exists();
 

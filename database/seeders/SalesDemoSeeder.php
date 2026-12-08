@@ -57,6 +57,8 @@ class SalesDemoSeeder extends Seeder
         $stockSources = DB::table('erp_stock_levels')
             ->join('erp_depots', 'erp_depots.id', '=', 'erp_stock_levels.depot_id')
             ->join('erp_zones', 'erp_zones.id', '=', 'erp_depots.zone_id')
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+            ->where('erp_commodities.category', 'sugar_product')
             ->orderBy('erp_stock_levels.id')
             ->get([
                 'erp_stock_levels.commodity_id',
@@ -84,8 +86,8 @@ class SalesDemoSeeder extends Seeder
                 'zone_id' => $stockSource->zone_id,
                 'distributor' => 'Provincial Fertilizer Depot',
                 'quantity' => $quantity,
-                'unit_price' => $unitPrice,
-                'amount_paid' => match ($paymentStatus) {
+                'price_per_unit' => $unitPrice,
+                'paid_amount' => match ($paymentStatus) {
                     'paid' => $total,
                     'partial' => $total / 2,
                     default => 0,

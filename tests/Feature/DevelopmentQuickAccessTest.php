@@ -24,5 +24,6 @@ it('signs in each development quick-access account and opens its dashboard', fun
     'finance staff' => ['finance.staff@example.com', 'Finance@12345', 'finance-dashboard'],
     'hr employee' => ['hr.employee@example.com', 'Hr@12345', 'hr-dashboard'],
     'subsidy staff' => ['subsidy.staff@example.com', 'Subsidy@12345', 'farmer-management-dashboard'],
-    'field operations' => ['field.operations@example.com', 'FieldOps@12345', 'farmer-management-dashboard'],
+    'field operations' => ['field.operations@example.com', 'FieldOps@12345', 'field-operations-dashboard'],
+    'field operations staff' => ['field.operations.staff@example.com', 'FieldStaff@12345', 'field-operations-dashboard'],
 ]);

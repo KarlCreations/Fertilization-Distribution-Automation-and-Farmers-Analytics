@@ -34,12 +34,12 @@ it('shows live SQLite data on the farmer management dashboard', function () {
             ->component('role-dashboard')
             ->where('role', 'inventory')
             ->where('inventoryCharts.statusBreakdown.0.status', 'optimal')
-            ->where('inventoryCharts.statusBreakdown.0.count', 7)
+            ->where('inventoryCharts.statusBreakdown.0.count', 11)
             ->has('inventoryCharts.commodityOnHand', 6)
             ->has('inventoryCharts.depotUtilization', 6)
-            ->where('inventoryCharts.depotUtilization.0.name', 'Operations Depot 10')
-            ->where('inventoryCharts.depotUtilization.0.onHand', 725)
-            ->where('inventoryCharts.depotUtilization.0.utilization', 7.3)
+            ->where('inventoryCharts.depotUtilization.0.name', 'Operations Depot 4')
+            ->where('inventoryCharts.depotUtilization.0.onHand', 1675)
+            ->where('inventoryCharts.depotUtilization.0.utilization', 16.8)
             ->has('inventoryCharts.replenishmentWatchlist', 5)
             ->where('inventoryCharts.replenishmentWatchlist.0.name', 'Fertilizer Product 1')
             ->where('inventoryCharts.replenishmentWatchlist.0.runwayDays', 20));
@@ -72,9 +72,84 @@ it('shows live SQLite data on the farmer management dashboard', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->component('inventory-warehouses')
             ->has('depotUtilization', 10)
-            ->where('depotUtilization.0.on_hand_qty', 500)
+            ->where('depotUtilization.0.on_hand_quantity', 1300)
             ->has('recentInventoryEvents')
             ->where('latestReconciliation', null));
+});
+
+it('shows a dedicated field operations dashboard for field staff', function () {
+    $this->seed(ErpSampleDataSeeder::class);
+    $this->actingAs(User::factory()->create(['role' => 'field_operations']));
+
+    $this->get(route('field-operations-dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('role-dashboard')
+            ->where('role', 'field_operations')
+            ->has('dashboardData.customMetrics', 4)
+            ->has('dashboardData.alerts')
+            ->where('roleCharts.categoryTitle', 'Field activity status'));
+});
+
+it('sends field operations staff to their personal assignment screen', function () {
+    $this->actingAs(User::factory()->create(['role' => 'field_operations_staff']));
+
+    $this->get(route('field-operations-dashboard'))
+        ->assertRedirect(route('field-activities.index', absolute: false));
+});
+
+it('limits field employees to their own assignment window and blocks assignment creation', function () {
+    $this->seed(ErpSampleDataSeeder::class);
+    $fieldUser = User::factory()->create(['role' => 'field_operations_staff']);
+    $otherUser = User::factory()->create(['role' => 'field_operations']);
+    $fieldEmployeeId = DB::table('erp_employees')->insertGetId([
+        'user_id' => $fieldUser->id,
+        'employee_code' => 'EMP-FIELD-001',
+        'department' => 'Field Operations',
+        'position' => 'Field Operations Officer',
+        'is_active' => true,
+    ]);
+    $otherEmployeeId = DB::table('erp_employees')->insertGetId([
+        'user_id' => $otherUser->id,
+        'employee_code' => 'EMP-FIELD-002',
+        'department' => 'Field Operations',
+        'position' => 'Field Verification Staff',
+        'is_active' => true,
+    ]);
+    $farmerId = DB::table('erp_farmers')->value('id');
+    DB::table('erp_field_activities')->insert([
+        ['farmer_id' => $farmerId, 'assigned_employee_id' => $fieldEmployeeId, 'activity_type' => 'field_visit', 'scheduled_at' => now()->addDay(), 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()],
+        ['farmer_id' => $farmerId, 'assigned_employee_id' => $otherEmployeeId, 'activity_type' => 'farm_inspection', 'scheduled_at' => now()->addDay(), 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()],
+    ]);
+
+    $this->actingAs($fieldUser)
+        ->get(route('field-activities.index', ['period' => 'month']))
+        ->assertInertia(fn (Assert $page) => $page->where('canManageAssignments', false)->has('activities', 1));
+
+    $this->post(route('field-activities.store'), [
+        'farmer_id' => $farmerId,
+        'activity_type' => 'field_visit',
+    ])->assertForbidden();
+});
+
+it('allows subsidy staff to view and create field assignments', function () {
+    $this->seed(ErpSampleDataSeeder::class);
+    $subsidyUser = User::factory()->create(['role' => 'subsidy_staff']);
+    $farmerId = DB::table('erp_farmers')->value('id');
+
+    $this->actingAs($subsidyUser)
+        ->post(route('field-activities.store'), [
+            'farmer_id' => $farmerId,
+            'activity_type' => 'farmer_verification',
+            'scheduled_at' => now()->addDay()->toDateTimeString(),
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success', 'Field activity scheduled successfully.');
+
+    $this->assertDatabaseHas('erp_field_activities', [
+        'farmer_id' => $farmerId,
+        'activity_type' => 'farmer_verification',
+        'status' => 'pending',
+    ]);
 });
 
 it('shows monthly inventory activity from recorded audit history', function () {
@@ -179,7 +254,7 @@ it('creates updates and deletes inventory stock levels in SQLite', function () {
     $commodityId = DB::table('erp_commodities')->value('id');
     $depotId = DB::table('erp_depots')->value('id');
     $batchId = DB::table('erp_stock_batches')->insertGetId([
-        'lot_no' => 'TEST-STOCK-BATCH',
+        'lot_number' => 'TEST-STOCK-BATCH',
         'commodity_id' => $commodityId,
         'supplier_name' => 'Test supplier',
         'received_at' => now(),
@@ -192,29 +267,29 @@ it('creates updates and deletes inventory stock levels in SQLite', function () {
         'depot_id' => $depotId,
         'batch_id' => $batchId,
         'commodity_id' => $commodityId,
-        'on_hand_qty' => 100,
-        'capacity_qty' => 200,
-        'reorder_point' => 25,
+        'on_hand_quantity' => 100,
+        'capacity_quantity' => 200,
+        'reorder_threshold' => 25,
         'runway_days' => 30,
         'status' => 'optimal',
     ])->assertRedirect(route('inventory-warehouses'));
 
     $stockId = DB::table('erp_stock_levels')->where('batch_id', $batchId)->value('id');
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $stockId, 'on_hand_qty' => 100]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $stockId, 'on_hand_quantity' => 100]);
     $this->assertDatabaseHas('erp_audit_events', ['action' => 'created', 'module' => 'inventory', 'target_id' => (string) $stockId]);
 
     $this->put(route('stock-levels.update', $stockId), [
         'depot_id' => $depotId,
         'batch_id' => $batchId,
         'commodity_id' => $commodityId,
-        'on_hand_qty' => 80,
-        'capacity_qty' => 200,
-        'reorder_point' => 25,
+        'on_hand_quantity' => 80,
+        'capacity_quantity' => 200,
+        'reorder_threshold' => 25,
         'runway_days' => 20,
         'status' => 'reorder_due',
     ])->assertRedirect(route('inventory-warehouses'));
 
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $stockId, 'on_hand_qty' => 80, 'status' => 'reorder_due']);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $stockId, 'on_hand_quantity' => 80, 'status' => 'reorder_due']);
     $this->delete(route('stock-levels.destroy', $stockId))->assertRedirect(route('inventory-warehouses'));
     $this->assertDatabaseMissing('erp_stock_levels', ['id' => $stockId]);
 });
@@ -224,7 +299,7 @@ it('transfers inventory between depots without losing stock and records the move
     $this->actingAs(User::factory()->create(['role' => 'inventory']));
     $source = DB::table('erp_stock_levels')->orderBy('id')->first();
     $destinationDepotId = DB::table('erp_depots')->where('id', '!=', $source->depot_id)->value('id');
-    $totalBefore = (float) DB::table('erp_stock_levels')->sum('on_hand_qty');
+    $totalBefore = (float) DB::table('erp_stock_levels')->sum('on_hand_quantity');
 
     $this->post(route('stock-transfers.store'), [
         'source_stock_level_id' => $source->id,
@@ -232,13 +307,13 @@ it('transfers inventory between depots without losing stock and records the move
         'quantity' => 25,
     ])->assertRedirect(route('inventory-warehouses'));
 
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $source->id, 'on_hand_qty' => (float) $source->on_hand_qty - 25]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $source->id, 'on_hand_quantity' => (float) $source->on_hand_quantity - 25]);
     $this->assertDatabaseHas('erp_stock_levels', [
         'depot_id' => $destinationDepotId,
         'batch_id' => $source->batch_id,
-        'on_hand_qty' => 25,
+        'on_hand_quantity' => 25,
     ]);
-    expect((float) DB::table('erp_stock_levels')->sum('on_hand_qty'))->toBe($totalBefore);
+    expect((float) DB::table('erp_stock_levels')->sum('on_hand_quantity'))->toBe($totalBefore);
     $this->assertDatabaseHas('erp_audit_events', [
         'action' => 'transferred',
         'module' => 'inventory',
@@ -256,11 +331,11 @@ it('rejects inventory transfers that exceed available stock without changing eit
         ->post(route('stock-transfers.store'), [
             'source_stock_level_id' => $source->id,
             'destination_depot_id' => $destinationDepotId,
-            'quantity' => (float) $source->on_hand_qty + 1,
+            'quantity' => (float) $source->on_hand_quantity + 1,
         ])
         ->assertSessionHasErrors('quantity');
 
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $source->id, 'on_hand_qty' => $source->on_hand_qty]);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $source->id, 'on_hand_quantity' => $source->on_hand_quantity]);
     $this->assertDatabaseMissing('erp_stock_levels', ['depot_id' => $destinationDepotId, 'batch_id' => $source->batch_id]);
 });
 
@@ -275,7 +350,7 @@ it('reconciles counted inventory quantities and records the variance', function 
         'reason' => 'Physical count after depot inspection',
     ])->assertRedirect(route('inventory-warehouses'));
 
-    $this->assertDatabaseHas('erp_stock_levels', ['id' => $stock->id, 'on_hand_qty' => 1000, 'status' => 'optimal']);
+    $this->assertDatabaseHas('erp_stock_levels', ['id' => $stock->id, 'on_hand_quantity' => 1000, 'status' => 'optimal']);
     $this->assertDatabaseHas('erp_audit_events', [
         'action' => 'reconciled',
         'module' => 'inventory',
@@ -294,8 +369,8 @@ it('creates updates and deletes trade contracts in SQLite', function () {
         'commodity_id' => $commodityId,
         'contract_type' => 'domestic',
         'status' => 'draft',
-        'volume_mt' => 100,
-        'price_per_mt' => 250,
+        'volume_quantity' => 100,
+        'price_per_unit' => 250,
         'counterparty' => 'Test buyer',
     ];
 
@@ -305,9 +380,9 @@ it('creates updates and deletes trade contracts in SQLite', function () {
     $this->assertDatabaseHas('erp_audit_events', ['action' => 'created', 'module' => 'sales', 'target_id' => (string) $contractId]);
 
     $payload['status'] = 'active';
-    $payload['volume_mt'] = 90;
+    $payload['volume_quantity'] = 90;
     $this->put(route('trade-contracts.update', $contractId), $payload)->assertRedirect(route('sales-commodities'));
-    $this->assertDatabaseHas('erp_trade_contracts', ['id' => $contractId, 'status' => 'active', 'volume_mt' => 90]);
+    $this->assertDatabaseHas('erp_trade_contracts', ['id' => $contractId, 'status' => 'active', 'volume_quantity' => 90]);
 
     $this->delete(route('trade-contracts.destroy', $contractId))->assertRedirect(route('sales-commodities'));
     $this->assertDatabaseMissing('erp_trade_contracts', ['id' => $contractId]);
@@ -347,31 +422,31 @@ it('creates updates and deletes farmer quotas while enforcing distribution limit
     $this->actingAs(User::factory()->create(['role' => 'subsidy']));
     $farmerId = DB::table('erp_farmers')->orderBy('id')->value('id');
     $cycleId = DB::table('erp_subsidy_cycles')->value('id');
-    $commodityId = DB::table('erp_commodities')->orderByDesc('id')->value('id');
+    $commodityId = DB::table('erp_commodities')->where('category', 'fertilizer')->orderByDesc('id')->value('id');
 
     $payload = [
         'farmer_id' => $farmerId,
-        'cycle_id' => $cycleId,
+        'subsidy_cycle_id' => $cycleId,
         'commodity_id' => $commodityId,
-        'allocated_qty' => 80,
-        'disbursed_qty' => 20,
+        'allocated_quantity' => 80,
+        'disbursed_quantity' => 20,
     ];
 
     $this->post(route('farmer-quotas.store'), $payload)->assertRedirect(route('farmer-registry'));
     $quotaId = DB::table('erp_farmer_quotas')->where('farmer_id', $farmerId)->where('commodity_id', $commodityId)->value('id');
-    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_qty' => 80, 'disbursed_qty' => 20]);
+    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_quantity' => 80, 'disbursed_quantity' => 20]);
     $this->assertDatabaseHas('erp_audit_events', ['action' => 'created', 'module' => 'subsidy', 'target_id' => (string) $quotaId]);
 
-    $payload['allocated_qty'] = 120;
-    $payload['disbursed_qty'] = 40;
+    $payload['allocated_quantity'] = 120;
+    $payload['disbursed_quantity'] = 40;
     $this->put(route('farmer-quotas.update', $quotaId), $payload)->assertRedirect(route('farmer-registry'));
-    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_qty' => 120, 'disbursed_qty' => 40]);
+    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_quantity' => 120, 'disbursed_quantity' => 40]);
 
-    $payload['disbursed_qty'] = 121;
+    $payload['disbursed_quantity'] = 121;
     $this->from(route('farmer-registry'))
         ->put(route('farmer-quotas.update', $quotaId), $payload)
-        ->assertSessionHasErrors(['disbursed_qty' => 'Disbursed quantity cannot exceed the allocated quantity.']);
-    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_qty' => 120, 'disbursed_qty' => 40]);
+        ->assertSessionHasErrors(['disbursed_quantity' => 'Disbursed quantity cannot exceed the allocated quantity.']);
+    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_quantity' => 120, 'disbursed_quantity' => 40]);
 
     $this->delete(route('farmer-quotas.destroy', $quotaId))->assertRedirect(route('farmer-registry'));
     $this->assertDatabaseMissing('erp_farmer_quotas', ['id' => $quotaId]);
@@ -383,7 +458,7 @@ it('creates updates and safely deletes commodities in SQLite', function () {
     $payload = [
         'sku' => 'TEST-COMMODITY-001',
         'name' => 'Test soil enhancer',
-        'category' => 'fertilizer',
+        'category' => 'sugar_product',
         'grade' => 'Organic',
         'unit' => 'MT',
         'is_hazardous' => false,
@@ -408,6 +483,38 @@ it('creates updates and safely deletes commodities in SQLite', function () {
     $this->assertDatabaseHas('erp_commodities', ['id' => $usedCommodityId]);
 });
 
+it('opens time-limited subsidy offerings without assigning them to farmers', function () {
+    $this->seed(ErpSampleDataSeeder::class);
+    $this->actingAs(User::factory()->create(['role' => 'subsidy']));
+
+    $payload = [
+        'name' => 'Sugarcane Fertilizer Support',
+        'fiscal_period' => '2026 Sugarcane Season',
+        'commodity_id' => DB::table('erp_commodities')->where('category', 'fertilizer')->value('id'),
+        'starts_on' => '2026-06-01',
+        'ends_on' => '2026-07-15',
+        'available_qty' => 500,
+        'status' => 'open',
+    ];
+
+    $this->post(route('subsidy-allocations.store'), $payload)->assertRedirect(route('subsidy-allocations'));
+    $offeringId = DB::table('erp_subsidy_cycles')->where('name', $payload['name'])->value('id');
+
+    $this->assertDatabaseHas('erp_subsidy_cycles', [
+        'id' => $offeringId,
+        'commodity_id' => $payload['commodity_id'],
+        'available_qty' => 500,
+        'status' => 'open',
+    ]);
+    $this->assertDatabaseMissing('erp_farmer_quotas', ['subsidy_cycle_id' => $offeringId]);
+
+    $this->get(route('subsidy-allocations'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('subsidy-allocations')
+            ->where('allocations.0.name', $payload['name'])
+            ->where('allocations.0.commodity_name', 'Fertilizer Product 1'));
+});
+
 it('forbids users without a sales role from changing contracts', function () {
     $this->seed(ErpSampleDataSeeder::class);
     $this->actingAs(User::factory()->create(['role' => 'subsidy']));
@@ -417,8 +524,8 @@ it('forbids users without a sales role from changing contracts', function () {
         'commodity_id' => DB::table('erp_commodities')->value('id'),
         'contract_type' => 'domestic',
         'status' => 'draft',
-        'volume_mt' => 10,
-        'price_per_mt' => 5,
+        'volume_quantity' => 10,
+        'price_per_unit' => 5,
         'counterparty' => 'Not allowed',
     ])->assertForbidden();
 
@@ -435,11 +542,11 @@ it('rejects invalid trade contract quantities without writing data', function ()
             'commodity_id' => DB::table('erp_commodities')->value('id'),
             'contract_type' => 'domestic',
             'status' => 'draft',
-            'volume_mt' => -1,
-            'price_per_mt' => 5,
+            'volume_quantity' => -1,
+            'price_per_unit' => 5,
             'counterparty' => 'Invalid quantity',
         ])
-        ->assertSessionHasErrors(['volume_mt' => 'The volume mt field must be at least 0.']);
+        ->assertSessionHasErrors(['volume_quantity' => 'The volume mt field must be at least 0.']);
 
     $this->assertDatabaseMissing('erp_trade_contracts', ['contract_ref' => 'INVALID-CONTRACT']);
 });

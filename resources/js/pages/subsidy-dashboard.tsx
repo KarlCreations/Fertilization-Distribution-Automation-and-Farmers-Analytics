@@ -14,6 +14,7 @@ import {
 
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
+import DashboardChart from '@/components/dashboard-chart';
 import { type SharedData } from '@/types';
 
 type SubsidyMetrics = {
@@ -30,8 +31,8 @@ type QuotaLedgerEntry = {
     farmer_name: string;
     commodity_name: string;
     cycle_name: string;
-    allocated_qty: number;
-    disbursed_qty: number;
+    allocated_quantity: number;
+    disbursed_quantity: number;
 };
 
 type ZoneSummary = {
@@ -315,76 +316,29 @@ export default function SubsidyDashboard({
                             </div>
                         </section>
 
-                        {/* Utilization */}
-                        <section className="mt-6 rounded-xl border border-[#e0ebe3] bg-white p-5 shadow-sm sm:p-6">
-                            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="flex items-start gap-3">
-                                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#e8f5ec] text-[#176b45]">
-                                        <WalletCards className="size-5" />
-                                    </div>
-
-                                    <div>
-                                        <h2 className="text-sm font-bold text-[#234832]">
-                                            Subsidy Utilization
-                                        </h2>
-
-                                        <p className="mt-1 text-xs leading-5 text-[#829488]">
-                                            Disbursed fertilizer compared with
-                                            total allocation
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="flex items-center gap-3">
-                                    <div className="text-right">
-                                        <p className="text-[10px] font-semibold tracking-wider text-[#829488] uppercase">
-                                            Utilization rate
-                                        </p>
-                                        <p className="mt-1 text-2xl font-bold tracking-tight text-[#176b45]">
-                                            {utilization.toFixed(1)}%
-                                        </p>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div
-                                className="mt-6 h-3 overflow-hidden rounded-full bg-[#edf3ee]"
-                                role="progressbar"
-                                aria-label="Subsidy utilization"
-                                aria-valuemin={0}
-                                aria-valuemax={100}
-                                aria-valuenow={Math.min(
-                                    Math.max(utilization, 0),
-                                    100,
-                                )}
-                            >
-                                <div
-                                    className="h-full rounded-full bg-gradient-to-r from-[#176b45] to-[#49a96d] transition-all duration-500"
-                                    style={{
-                                        width: `${Math.min(
-                                            Math.max(utilization, 0),
-                                            100,
-                                        )}%`,
-                                    }}
-                                />
-                            </div>
-
-                            <div className="mt-4 flex flex-col gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
-                                <span className="flex items-center gap-2 text-[#607b68]">
-                                    <span className="size-2 rounded-full bg-[#29965d]" />
-                                    <span>
-                                        <strong className="text-[#234832]">
-                                            {subsidyMetrics.totalDisbursed.toLocaleString()} MT
-                                        </strong>{' '}
-                                        disbursed
-                                    </span>
-                                </span>
-
-                                <span className="text-[#829488]">
-                                    {subsidyMetrics.totalAllocated.toLocaleString()}{' '}
-                                    MT total allocation
-                                </span>
-                            </div>
+                        <section className="mt-6 grid gap-4 xl:grid-cols-2" aria-label="Subsidy charts">
+                            <DashboardChart
+                                title="Farmer verification counts"
+                                description="Pending verification and biometric verification counts from the current farmer records."
+                                data={[
+                                    { label: 'Pending verification', values: [Number(subsidyMetrics.pendingVerification)] },
+                                    { label: 'Biometrically verified', values: [Number(subsidyMetrics.verifiedFarmers)] },
+                                ]}
+                                series={[{ label: 'Farmers', color: '#176b45' }]}
+                                emptyMessage="No pending or verified farmers are recorded yet."
+                            />
+                            <DashboardChart
+                                title="Subsidy utilization"
+                                description={`${utilization.toFixed(1)}% of the allocated fertilizer has been disbursed.`}
+                                type="donut"
+                                data={[
+                                    { label: 'Disbursed', values: [Number(subsidyMetrics.totalDisbursed)] },
+                                    { label: 'Remaining', values: [Math.max(0, Number(remainingQuota))] },
+                                ]}
+                                series={[{ label: 'Fertilizer quantity' }]}
+                                unit="MT"
+                                emptyMessage="No fertilizer quota has been allocated yet."
+                            />
                         </section>
 
                         {/* Quota activity and zone summary */}
@@ -450,14 +404,14 @@ export default function SubsidyDashboard({
 
                                                     <td className="px-5 py-4 font-medium text-[#344b3b]">
                                                         {Number(
-                                                            entry.allocated_qty,
+                                                            entry.allocated_quantity,
                                                         ).toLocaleString()}{' '}
                                                         MT
                                                     </td>
 
                                                     <td className="px-5 py-4 font-bold text-[#176b45]">
                                                         {Number(
-                                                            entry.disbursed_qty,
+                                                            entry.disbursed_quantity,
                                                         ).toLocaleString()}{' '}
                                                         MT
                                                     </td>
@@ -496,95 +450,16 @@ export default function SubsidyDashboard({
                                 )}
                             </section>
 
-                            {/* Farmers by zone */}
-                            <section className="min-w-0 overflow-hidden rounded-xl border border-[#e0ebe3] bg-white shadow-sm">
-                                <div className="flex items-center gap-3 border-b border-[#e6eee8] px-5 py-5">
-                                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#e8f5ec] text-[#176b45]">
-                                        <UsersRound className="size-5" />
-                                    </div>
-
-                                    <div>
-                                        <h2 className="text-sm font-bold text-[#234832]">
-                                            Farmers by Zone
-                                        </h2>
-
-                                        <p className="mt-1 text-xs leading-5 text-[#829488]">
-                                            Registered farmers across
-                                            operational zones
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div className="p-5">
-                                    <div className="space-y-5">
-                                        {zoneSummary.map((zone) => (
-                                            <div
-                                                key={
-                                                    zone.zone_name ??
-                                                    'unassigned'
-                                                }
-                                            >
-                                                <div className="flex items-center justify-between gap-3 text-sm">
-                                                    <span className="font-semibold text-[#344b3b]">
-                                                        {zone.zone_name ??
-                                                            'Unassigned'}
-                                                    </span>
-
-                                                    <span className="rounded-md bg-[#eaf7ef] px-2 py-1 text-xs font-bold text-[#176b45]">
-                                                        {Number(
-                                                            zone.farmer_count,
-                                                        ).toLocaleString()}
-                                                    </span>
-                                                </div>
-
-                                                <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-[#edf3ee]">
-                                                    <div
-                                                        className="h-full rounded-full bg-[#29965d] transition-all duration-500"
-                                                        style={{
-                                                            width: `${
-                                                                subsidyMetrics.registeredFarmers >
-                                                                0
-                                                                    ? Math.min(
-                                                                          (Number(
-                                                                              zone.farmer_count,
-                                                                          ) /
-                                                                              subsidyMetrics.registeredFarmers) *
-                                                                              100,
-                                                                          100,
-                                                                      )
-                                                                    : 0
-                                                            }%`,
-                                                        }}
-                                                    />
-                                                </div>
-
-                                                <p className="mt-1.5 text-right text-[10px] text-[#98a99d]">
-                                                    {subsidyMetrics.registeredFarmers >
-                                                    0
-                                                        ? (
-                                                              (Number(
-                                                                  zone.farmer_count,
-                                                              ) /
-                                                                  subsidyMetrics.registeredFarmers) *
-                                                              100
-                                                          ).toFixed(1)
-                                                        : '0.0'}
-                                                    % of registered farmers
-                                                </p>
-                                            </div>
-                                        ))}
-
-                                        {zoneSummary.length === 0 && (
-                                            <div className="py-12 text-center">
-                                                <UsersRound className="mx-auto size-8 text-[#b5c7ba]" />
-                                                <p className="mt-3 text-sm font-semibold text-[#42624d]">
-                                                    No zone data available
-                                                </p>
-                                            </div>
-                                        )}
-                                    </div>
-                                </div>
-                            </section>
+                            <DashboardChart
+                                title="Farmers by zone"
+                                description="Registered farmer counts across operational zones."
+                                data={zoneSummary.map((zone) => ({
+                                    label: zone.zone_name ?? 'Unassigned',
+                                    values: [Number(zone.farmer_count)],
+                                }))}
+                                series={[{ label: 'Farmers', color: '#176b45' }]}
+                                emptyMessage="No zone data is available yet."
+                            />
                         </div>
 
                         {/* Farmer verification queue */}

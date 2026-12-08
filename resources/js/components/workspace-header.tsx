@@ -7,21 +7,18 @@ import {
     CheckCircle2,
     ChevronRight,
     CircleHelp,
-    Leaf,
     MapPinned,
     Moon,
     Plus,
     Search,
-    Settings,
     ShieldCheck,
     Sun,
     UserRound,
-    UsersRound,
     X,
 } from 'lucide-react';
 
 import { useAppearance } from '@/hooks/use-appearance';
-import { WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
+import { workspaceLinks, WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
 import { type SharedData } from '@/types';
 
 type NotificationItem = {
@@ -68,13 +65,6 @@ const defaultNotifications: NotificationItem[] = [
     },
 ];
 
-const navigationShortcuts = [
-    { label: 'My HR dashboard', routeName: 'hr-dashboard', icon: UsersRound, category: 'Navigation' },
-    { label: 'HR & workforce management', routeName: 'hr-workforce', icon: UsersRound, category: 'Navigation' },
-    { label: 'My profile', routeName: 'hr-profile', icon: UserRound, category: 'Navigation' },
-    { label: 'HR settings', routeName: 'hr-settings', icon: Settings, category: 'Navigation' },
-];
-
 export default function WorkspaceHeader() {
     const { auth } = usePage<SharedData>().props;
     const systemName = import.meta.env.VITE_APP_NAME || 'Fertilization & Farmers Analytics';
@@ -112,10 +102,6 @@ export default function WorkspaceHeader() {
         setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
     };
 
-    const filteredNavigation = navigationShortcuts.filter((item) =>
-        item.label.toLowerCase().includes(searchQuery.toLowerCase()),
-    );
-
     const initials = auth.user.name
         ? auth.user.name
               .split(' ')
@@ -131,6 +117,17 @@ export default function WorkspaceHeader() {
           ? 'hr-profile'
           : 'employee-settings.profile';
 
+    const roleNavigation = workspaceLinks
+        .filter(({ roles }) => roles.includes(String(auth.user.role)))
+        .map(({ label, routeName, icon }) => ({ label, routeName, icon, searchText: label }));
+    const navigationShortcuts = [
+        ...roleNavigation,
+        { label: 'My profile', routeName: profileRoute, icon: UserRound, searchText: 'profile account personal settings' },
+    ];
+    const filteredNavigation = navigationShortcuts.filter((item) =>
+        `${item.label} ${item.searchText}`.toLowerCase().includes(searchQuery.toLowerCase()),
+    );
+
     const { appearance, updateAppearance } = useAppearance();
 
     const toggleTheme = () => {
@@ -143,9 +140,11 @@ export default function WorkspaceHeader() {
 
             {/* Brand Logo */}
             <div className="flex items-center gap-2">
-                <span className="flex size-8 items-center justify-center rounded-md bg-[#0b6b4f] text-white">
-                    <Leaf className="size-4" />
-                </span>
+                <img
+                    src="/images/davao-sugar-logo.jpg"
+                    alt="Davao Sugar Central Co. logo"
+                    className="size-8 rounded-full object-cover ring-1 ring-[#0b6b4f]/20"
+                />
                 <span className="font-semibold text-sm sm:text-base text-[#101828] dark:text-white">{systemName}</span>
             </div>
 

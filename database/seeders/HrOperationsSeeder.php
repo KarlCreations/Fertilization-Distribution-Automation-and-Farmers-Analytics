@@ -19,7 +19,7 @@ class HrOperationsSeeder extends Seeder
             for ($i = 1; $i <= 5; $i++) {
                 $zoneId = DB::table('erp_zones')->insertGetId([
                     'region_id' => $regionId,
-                    'zone_no' => $i,
+                    'zone_number' => $i,
                     'name' => "Operational Zone {$i}",
                     'zone_group' => $i % 2 === 0 ? 'River Delta' : 'Highlands',
                 ]);

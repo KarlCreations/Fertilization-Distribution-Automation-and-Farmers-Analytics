@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import {
     CalendarDays,
@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
+import ListPagination from '@/components/list-pagination';
 
 type Farmer = {
     id: number;
@@ -23,7 +24,9 @@ type Farmer = {
 type Employee = {
     id: number;
     name: string;
+    role: 'field_operations' | 'field_operations_staff';
     zone_id: number | null;
+    is_active: boolean;
 };
 
 type Activity = {
@@ -35,17 +38,29 @@ type Activity = {
     assigned_employee_id: number | null;
     assigned_employee_name: string | null;
     activity_type: string;
+    lot_title: string | null;
+    farm_photo_path: string | null;
+    crop_type: string | null;
+    farm_area_hectares: number | null;
+    farm_latitude: number | null;
+    farm_longitude: number | null;
     scheduled_at: string | null;
     status: string;
     inspection_notes: string | null;
     result: string | null;
+    season_progress: number | null;
     completed_at: string | null;
 };
+type EditRequest = { id: number; activity_id: number; inspection_notes: string | null; result: string | null; season_progress: number | null; status: string; requested_by_name: string };
 
 type Props = {
     activities: Activity[];
     farmers: Farmer[];
     employees: Employee[];
+    canManageAssignments: boolean;
+    canUpdateActivities: boolean;
+    period: 'week' | 'month';
+    editRequests?: EditRequest[];
 };
 
 const activityLabels: Record<string, string> = {
@@ -68,11 +83,24 @@ export default function FieldActivities({
     activities,
     farmers,
     employees,
+    canManageAssignments,
+    canUpdateActivities,
+    period,
+    editRequests = [],
 }: Props) {
     const [editingActivity, setEditingActivity] =
         useState<Activity | null>(null);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [activitiesPage, setActivitiesPage] = useState(1);
+    const [employeeSearch, setEmployeeSearch] = useState('');
+    const [isRequestingEdit, setIsRequestingEdit] = useState(false);
+    const [viewingActivity, setViewingActivity] = useState<Activity | null>(null);
+    const [viewingRequest, setViewingRequest] = useState<EditRequest | null>(null);
+
+    function changePeriod(nextPeriod: 'week' | 'month') {
+        router.get('/field-activities', { period: nextPeriod }, { preserveState: true, replace: true });
+    }
 
     const scheduleForm = useForm({
         farmer_id: '',
@@ -85,6 +113,13 @@ export default function FieldActivities({
         status: 'in_progress',
         inspection_notes: '',
         result: '',
+        season_progress: '',
+        lot_title: '',
+        crop_type: '',
+        farm_area_hectares: '',
+        farm_latitude: '',
+        farm_longitude: '',
+        farm_photo: null as File | null,
     });
 
     function scheduleActivity(e: React.FormEvent<HTMLFormElement>) {
@@ -98,11 +133,19 @@ export default function FieldActivities({
 
     function openUpdate(activity: Activity) {
         setEditingActivity(activity);
+        setIsRequestingEdit(activity.status === 'completed' && !canManageAssignments);
 
         updateForm.setData({
             status: activity.status,
             inspection_notes: activity.inspection_notes ?? '',
             result: activity.result ?? '',
+            season_progress: activity.season_progress?.toString() ?? '',
+            lot_title: activity.lot_title ?? '',
+            crop_type: activity.crop_type ?? '',
+            farm_area_hectares: activity.farm_area_hectares?.toString() ?? '',
+            farm_latitude: activity.farm_latitude?.toString() ?? '',
+            farm_longitude: activity.farm_longitude?.toString() ?? '',
+            farm_photo: null,
         });
     }
 
@@ -111,10 +154,12 @@ export default function FieldActivities({
 
         if (!editingActivity) return;
 
-        updateForm.patch(`/field-activities/${editingActivity.id}`, {
-            preserveScroll: true,
-            onSuccess: () => setEditingActivity(null),
-        });
+        const options = { preserveScroll: true, onSuccess: () => { setEditingActivity(null); setIsRequestingEdit(false); } };
+        if (isRequestingEdit) {
+            updateForm.post(`/field-activities/${editingActivity.id}/edit-request`, options);
+        } else {
+            updateForm.patch(`/field-activities/${editingActivity.id}`, { ...options, forceFormData: true });
+        }
     }
 
     const pendingCount = activities.filter(
@@ -128,6 +173,10 @@ export default function FieldActivities({
     const completedCount = activities.filter(
         (activity) => activity.status === 'completed',
     ).length;
+
+    const filteredEmployees = employees.filter((employee) =>
+        employee.name.toLowerCase().includes(employeeSearch.toLowerCase()),
+    );
 
     const filteredActivities = activities.filter((activity) => {
         const query = search.trim().toLowerCase();
@@ -207,7 +256,7 @@ export default function FieldActivities({
                                 </p>
                             </div>
 
-                            <button
+                            {canManageAssignments && <button
                                 type="button"
                                 onClick={() =>
                                     document
@@ -221,7 +270,7 @@ export default function FieldActivities({
                             >
                                 <Plus className="h-4 w-4" />
                                 Schedule Activity
-                            </button>
+                            </button>}
                         </header>
 
                         {/* Summary cards */}
@@ -259,7 +308,21 @@ export default function FieldActivities({
                         </section>
 
                         {/* Schedule activity */}
-                        <section
+                        {canManageAssignments && editRequests.some((request) => request.status === 'pending') && (
+                            <section className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                                <h2 className="font-semibold text-amber-900">Completed activity edit requests</h2>
+                                <div className="mt-3 grid gap-3">
+                                    {editRequests.filter((request) => request.status === 'pending').map((request) => (
+                                        <div key={request.id} className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-white p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                                            <div><p className="font-semibold text-[#173b2b]">Activity #{request.activity_id} · {request.requested_by_name}</p><p className="mt-1 text-xs text-[#667085]">{request.result || request.inspection_notes || 'Notes and findings edit requested.'}</p></div>
+                                            <button type="button" onClick={() => setViewingRequest(request)} className="rounded-md border border-[#b8d7c2] bg-white px-3 py-1.5 text-xs font-semibold text-[#176b45]">Check</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </section>
+                        )}
+
+                        {canManageAssignments && <section
                             id="schedule-activity"
                             className="scroll-mt-4 rounded-xl border border-[#dce8df] bg-white shadow-sm"
                         >
@@ -358,6 +421,14 @@ export default function FieldActivities({
                                         Assigned Employee
                                     </label>
 
+                                    <input
+                                        type="search"
+                                        value={employeeSearch}
+                                        onChange={(e) => setEmployeeSearch(e.target.value)}
+                                        placeholder="Search Field Operations employees"
+                                        className={`${inputClass} mb-2`}
+                                    />
+
                                     <select
                                         value={
                                             scheduleForm.data
@@ -373,12 +444,12 @@ export default function FieldActivities({
                                     >
                                         <option value="">Unassigned</option>
 
-                                        {employees.map((employee) => (
+                                        {filteredEmployees.map((employee) => (
                                             <option
                                                 key={employee.id}
                                                 value={employee.id}
                                             >
-                                                {employee.name}
+                                                {employee.name}{!employee.is_active ? ' (Inactive)' : ''}
                                             </option>
                                         ))}
                                     </select>
@@ -432,7 +503,17 @@ export default function FieldActivities({
                                     </button>
                                 </div>
                             </form>
-                        </section>
+                        </section>}
+
+                        <div className="flex items-center justify-between rounded-xl border border-[#dce8df] bg-white px-4 py-3 shadow-sm">
+                            <div>
+                                <p className="text-sm font-semibold text-[#173b2b]">{canManageAssignments ? 'Assignment planning window' : 'My assignment window'}</p>
+                                <p className="text-xs text-[#667085]">{canManageAssignments ? 'Review and manage field assignments.' : 'Only assignments assigned to you are shown.'}</p>
+                            </div>
+                            <div className="flex gap-2">
+                                {(['week', 'month'] as const).map((option) => <button key={option} type="button" onClick={() => changePeriod(option)} className={`rounded-md px-3 py-1.5 text-xs font-semibold capitalize ${period === option ? 'bg-[#176b45] text-white' : 'border border-[#d0e0d5] text-[#42624d]'}`}>{option}</button>)}
+                            </div>
+                        </div>
 
                         {/* Activity records */}
                         <section className="overflow-hidden rounded-xl border border-[#dce8df] bg-white shadow-sm">
@@ -501,7 +582,7 @@ export default function FieldActivities({
                                 </div>
                             </div>
 
-                            <div className="overflow-x-auto">
+                            <div className="max-h-[620px] overflow-auto">
                                 <table className="w-full min-w-[900px] text-left text-sm">
                                     <thead className="bg-[#f0f7f2] text-xs uppercase tracking-wide text-[#426653]">
                                         <tr>
@@ -530,7 +611,7 @@ export default function FieldActivities({
                                     </thead>
 
                                     <tbody className="divide-y divide-[#e6eee8]">
-                                        {filteredActivities.map((activity) => (
+                                        {filteredActivities.slice((activitiesPage - 1) * 20, activitiesPage * 20).map((activity) => (
                                             <tr
                                                 key={activity.id}
                                                 className="transition-colors hover:bg-[#f5faf6]"
@@ -588,15 +669,31 @@ export default function FieldActivities({
                                                 </td>
 
                                                 <td className="px-4 py-3">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            openUpdate(activity)
-                                                        }
-                                                        className="rounded-lg border border-[#b8d7c2] bg-white px-3 py-1.5 text-xs font-semibold text-[#176b45] transition hover:bg-[#e8f5ec]"
-                                                    >
-                                                        Update
-                                                    </button>
+                                                    <div className="flex gap-2">
+                                                        {canManageAssignments && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setViewingActivity(activity)}
+                                                                className="rounded-lg border border-[#b8d7c2] bg-white px-3 py-1.5 text-xs font-semibold text-[#176b45] transition hover:bg-[#e8f5ec]"
+                                                            >
+                                                                Check
+                                                            </button>
+                                                        )}
+                                                        {canUpdateActivities && activity.status !== 'completed' ? <button
+                                                            type="button"
+                                                            onClick={() => openUpdate(activity)}
+                                                            className="rounded-lg border border-[#b8d7c2] bg-white px-3 py-1.5 text-xs font-semibold text-[#176b45] transition hover:bg-[#e8f5ec]"
+                                                        >
+                                                            Update
+                                                        </button> : null}
+                                                        {canUpdateActivities && activity.status === 'completed' && !canManageAssignments && <button
+                                                            type="button"
+                                                            onClick={() => openUpdate(activity)}
+                                                            className="rounded-lg border border-[#b8d7c2] bg-white px-3 py-1.5 text-xs font-semibold text-[#176b45] transition hover:bg-[#e8f5ec]"
+                                                        >
+                                                            File
+                                                        </button>}
+                                                    </div>
                                                 </td>
                                             </tr>
                                         ))}
@@ -635,6 +732,7 @@ export default function FieldActivities({
                                     Showing {filteredActivities.length} of{' '}
                                     {activities.length} activities
                                 </p>
+                                <ListPagination total={filteredActivities.length} page={activitiesPage} onPageChange={setActivitiesPage} />
                             </div>
                         </section>
                     </div>
@@ -642,8 +740,55 @@ export default function FieldActivities({
             </div>
             </div>
 
+            {viewingActivity && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#10271b]/50 p-4 backdrop-blur-[2px]" onClick={(event) => event.target === event.currentTarget && setViewingActivity(null)}>
+                    <div className="w-full max-w-lg rounded-2xl border border-[#dce8df] bg-white shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-[#e0ebe3] p-5">
+                            <div>
+                                <h2 className="font-semibold text-[#173b2b]">Completed Activity Findings</h2>
+                                <p className="mt-1 text-sm text-[#667085]">{viewingActivity.farmer_name} · Activity #{viewingActivity.id}</p>
+                            </div>
+                            <button type="button" onClick={() => setViewingActivity(null)} className="rounded-lg p-2 text-[#667085] hover:bg-[#f0f7f2]" aria-label="Close findings"><X className="h-5 w-5" /></button>
+                        </div>
+                        <div className="max-h-[70vh] space-y-4 overflow-y-auto p-5">
+                            {viewingActivity.farm_photo_path && (
+                                <div>
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Farm photo</p>
+                                    <img
+                                        src={`/storage/${viewingActivity.farm_photo_path}`}
+                                        alt={`Farm inspection for ${viewingActivity.farmer_name}`}
+                                        className="mt-2 max-h-64 w-full rounded-xl border border-[#dce8df] object-cover"
+                                    />
+                                </div>
+                            )}
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="rounded-lg bg-[#f8fbf9] p-3"><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Lot title</p><p className="mt-1 text-sm text-[#344054]">{viewingActivity.lot_title || 'Not recorded'}</p></div>
+                                <div className="rounded-lg bg-[#f8fbf9] p-3"><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Crop type</p><p className="mt-1 text-sm text-[#344054]">{viewingActivity.crop_type || 'Not recorded'}</p></div>
+                                <div className="rounded-lg bg-[#f8fbf9] p-3"><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Farm area</p><p className="mt-1 text-sm text-[#344054]">{viewingActivity.farm_area_hectares ? `${viewingActivity.farm_area_hectares} hectares` : 'Not recorded'}</p></div>
+                                <div className="rounded-lg bg-[#f8fbf9] p-3"><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">GPS coordinates</p><p className="mt-1 text-sm text-[#344054]">{viewingActivity.farm_latitude != null && viewingActivity.farm_longitude != null ? `${viewingActivity.farm_latitude}, ${viewingActivity.farm_longitude}` : 'Not recorded'}</p></div>
+                            </div>
+                            <div><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Inspection notes</p><p className="mt-1 whitespace-pre-wrap rounded-lg bg-[#f8fbf9] p-3 text-sm text-[#344054]">{viewingActivity.inspection_notes || 'No inspection notes recorded.'}</p></div>
+                            <div><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Findings</p><p className="mt-1 whitespace-pre-wrap rounded-lg bg-[#f8fbf9] p-3 text-sm text-[#344054]">{viewingActivity.result || 'No findings recorded.'}</p></div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {viewingRequest && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#10271b]/50 p-4 backdrop-blur-[2px]" onClick={(event) => event.target === event.currentTarget && setViewingRequest(null)}>
+                    <div className="w-full max-w-lg rounded-2xl border border-[#dce8df] bg-white shadow-2xl">
+                        <div className="flex items-center justify-between border-b border-[#e0ebe3] p-5">
+                            <div><h2 className="font-semibold text-[#173b2b]">Review Edit Request</h2><p className="mt-1 text-sm text-[#667085]">Activity #{viewingRequest.activity_id} · {viewingRequest.requested_by_name}</p></div>
+                            <button type="button" onClick={() => setViewingRequest(null)} className="rounded-lg p-2 text-[#667085] hover:bg-[#f0f7f2]" aria-label="Close request review"><X className="h-5 w-5" /></button>
+                        </div>
+                        <div className="space-y-4 p-5"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Requested inspection notes</p><p className="mt-1 whitespace-pre-wrap rounded-lg bg-[#f8fbf9] p-3 text-sm text-[#344054]">{viewingRequest.inspection_notes || 'No inspection notes provided.'}</p></div><div><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Requested findings</p><p className="mt-1 whitespace-pre-wrap rounded-lg bg-[#f8fbf9] p-3 text-sm text-[#344054]">{viewingRequest.result || 'No findings provided.'}</p></div></div>
+                        <div className="flex justify-end gap-2 border-t border-[#e0ebe3] p-5"><button type="button" onClick={() => { router.patch(route('field-activities.edit-request.review', viewingRequest.id), { status: 'rejected' }, { preserveScroll: true }); setViewingRequest(null); }} className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700">Reject</button><button type="button" onClick={() => { router.patch(route('field-activities.edit-request.review', viewingRequest.id), { status: 'approved' }, { preserveScroll: true }); setViewingRequest(null); }} className="rounded-md bg-[#176b45] px-3 py-1.5 text-xs font-semibold text-white">Approve</button></div>
+                    </div>
+                </div>
+            )}
+
             {/* Update activity modal */}
-            {editingActivity && (
+                                                        {canUpdateActivities && editingActivity && (
                 <div
                     className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#10271b]/50 p-4 backdrop-blur-[2px]"
                     onClick={(e) => {
@@ -656,7 +801,7 @@ export default function FieldActivities({
                         <div className="flex items-center justify-between border-b border-[#e0ebe3] p-5">
                             <div>
                                 <h2 className="font-semibold text-[#173b2b]">
-                                    Update Field Activity
+                                    {isRequestingEdit ? 'File Edit Request' : 'Update Field Activity'}
                                 </h2>
 
                                 <p className="mt-1 text-sm text-[#667085]">
@@ -678,7 +823,7 @@ export default function FieldActivities({
                             onSubmit={saveUpdate}
                             className="space-y-4 p-5"
                         >
-                            <div>
+                            {!isRequestingEdit && <div>
                                 <label className="mb-1.5 block text-sm font-medium text-[#344054]">
                                     Status *
                                 </label>
@@ -707,7 +852,19 @@ export default function FieldActivities({
                                         {updateForm.errors.status}
                                     </p>
                                 )}
-                            </div>
+                            </div>}
+
+                            {!isRequestingEdit && <div className="rounded-lg border border-[#d0e0d5] bg-[#f8fbf9] p-4">
+                                <p className="mb-3 text-sm font-semibold text-[#173b2b]">Farm inspection details</p>
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Lot title</label><input value={updateForm.data.lot_title} onChange={(e) => updateForm.setData('lot_title', e.target.value)} className={inputClass} placeholder="e.g. North Field Lot A" />{updateForm.errors.lot_title && <p className="mt-1 text-xs text-red-600">{updateForm.errors.lot_title}</p>}</div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Crop type</label><input value={updateForm.data.crop_type} onChange={(e) => updateForm.setData('crop_type', e.target.value)} className={inputClass} placeholder="e.g. Sugarcane" />{updateForm.errors.crop_type && <p className="mt-1 text-xs text-red-600">{updateForm.errors.crop_type}</p>}</div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Farm area (hectares)</label><input type="number" min="0" step="0.01" value={updateForm.data.farm_area_hectares} onChange={(e) => updateForm.setData('farm_area_hectares', e.target.value)} className={inputClass} placeholder="0.00" /></div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Farm photo</label><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => updateForm.setData('farm_photo', e.target.files?.[0] ?? null)} className="w-full text-sm text-[#344054] file:mr-3 file:rounded-md file:border-0 file:bg-[#176b45] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white" /></div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Latitude</label><input type="number" min="-90" max="90" step="0.0000001" value={updateForm.data.farm_latitude} onChange={(e) => updateForm.setData('farm_latitude', e.target.value)} className={inputClass} placeholder="Optional GPS latitude" /></div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Longitude</label><input type="number" min="-180" max="180" step="0.0000001" value={updateForm.data.farm_longitude} onChange={(e) => updateForm.setData('farm_longitude', e.target.value)} className={inputClass} placeholder="Optional GPS longitude" /></div>
+                                </div>
+                            </div>}
 
                             <div>
                                 <label className="mb-1.5 block text-sm font-medium text-[#344054]">
@@ -756,6 +913,24 @@ export default function FieldActivities({
                                     <p className="mt-1 text-xs text-red-600">
                                         {updateForm.errors.result}
                                     </p>
+                                )}
+                            </div>
+
+                            <div>
+                                <label className="mb-1.5 block text-sm font-medium text-[#344054]">
+                                    Season progress (%)
+                                </label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    value={updateForm.data.season_progress}
+                                    onChange={(e) => updateForm.setData('season_progress', e.target.value)}
+                                    className={inputClass}
+                                    placeholder="Record crop progress during inspection"
+                                />
+                                {updateForm.errors.season_progress && (
+                                    <p className="mt-1 text-xs text-red-600">{updateForm.errors.season_progress}</p>
                                 )}
                             </div>
 

@@ -8,18 +8,21 @@ import {
     Database,
     FileDown,
     FileText,
+    LayoutDashboard,
     Landmark,
     Leaf,
     LogOut,
     Plus,
     ReceiptText,
     Search,
+    Settings,
     ShieldCheck,
     WalletCards,
+    CircleDollarSign,
 } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 
-import PowerBiReport from '@/components/power-bi-report';
+import DashboardChart from '@/components/dashboard-chart';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
@@ -35,8 +38,8 @@ interface QuotaRecord {
     cycle_name: string;
     fiscal_period: string | null;
     zone_name: string | null;
-    allocated_qty: string | number;
-    disbursed_qty: string | number;
+    allocated_quantity: string | number;
+    disbursed_quantity: string | number;
 }
 
 interface TradeContract {
@@ -44,8 +47,8 @@ interface TradeContract {
     contract_ref: string;
     contract_type: string;
     status: string;
-    volume_mt: string | number | null;
-    price_per_mt: string | number | null;
+    volume_quantity: string | number | null;
+    price_per_unit: string | number | null;
     counterparty: string | null;
     commodity_name: string;
     contract_value: number;
@@ -60,6 +63,16 @@ interface FinanceAuditEvent {
     created_at: string;
     user_name: string | null;
 }
+interface ExpenseRecord {
+    id: number;
+    expense_date: string;
+    category: string;
+    description: string;
+    vendor: string | null;
+    amount: number | string;
+    status: string;
+    notes: string | null;
+}
 
 interface FinanceImpactProps {
     metrics: {
@@ -68,10 +81,14 @@ interface FinanceImpactProps {
         allocatedMt: number;
         disbursedMt: number;
         remainingMt: number;
+        salesRevenue: number;
+        totalExpenses: number;
+        netPosition: number;
     };
     quotaLedger: QuotaRecord[];
     tradeContracts: TradeContract[];
     financeAuditEvents: FinanceAuditEvent[];
+    expenses: ExpenseRecord[];
 }
 
 interface DisbursementForm {
@@ -86,6 +103,9 @@ const financeMetrics = [
     { label: 'Active trade contracts', key: 'activeContracts', icon: BriefcaseBusiness, tone: 'bg-[#f4f3ff] text-[#6938ef]' },
     { label: 'Quota allocated (MT)', key: 'allocatedMt', icon: WalletCards, tone: 'bg-[#ecfdf3] text-[#067647]' },
     { label: 'Quota disbursed (MT)', key: 'disbursedMt', icon: ReceiptText, tone: 'bg-[#fffaeb] text-[#b54708]' },
+    { label: 'Sales revenue', key: 'salesRevenue', icon: CircleDollarSign, tone: 'bg-[#ecfdf3] text-[#067647]' },
+    { label: 'Total expenses', key: 'totalExpenses', icon: ReceiptText, tone: 'bg-[#fff1f0] text-[#b42318]' },
+    { label: 'Net position', key: 'netPosition', icon: Landmark, tone: 'bg-[#f4f3ff] text-[#6938ef]' },
 ] as const;
 
 const formatNumber = (amount: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(amount);
@@ -195,7 +215,7 @@ function Navigation({ onNavigate }: { onNavigate: () => void }) {
     );
 }
 
-export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, financeAuditEvents }: FinanceImpactProps) {
+export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, financeAuditEvents, expenses }: FinanceImpactProps) {
     const { auth } = usePage<SharedData>().props;
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
     const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
@@ -206,6 +226,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
     const [isDisbursementDialogOpen, setIsDisbursementDialogOpen] = useState(false);
     const [selectedQuotaId, setSelectedQuotaId] = useState<string | number | null>(null);
     const [notice, setNotice] = useState('');
+    const isExecutiveReadOnly = auth.user.role === 'executive';
     const disbursementForm = useForm<DisbursementForm>({ quantity: '' });
     const filteredQuotas = useMemo(
         () =>
@@ -235,7 +256,22 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
         [contractFilter, searchTerm, tradeContracts],
     );
     const selectedQuota = quotaLedger.find((quota) => quota.id === selectedQuotaId);
-    const remainingQuota = selectedQuota ? Number(selectedQuota.allocated_qty) - Number(selectedQuota.disbursed_qty) : 0;
+    const expensesByCategory = useMemo(() => {
+        const totals = new Map<string, number>();
+        for (const expense of expenses) {
+            totals.set(expense.category, (totals.get(expense.category) ?? 0) + Number(expense.amount));
+        }
+        return Array.from(totals, ([label, amount]) => ({ label, values: [amount] }));
+    }, [expenses]);
+    const contractsByStatus = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const contract of filteredContracts) {
+            const status = contract.status.replaceAll('_', ' ').toLowerCase();
+            counts.set(status, (counts.get(status) ?? 0) + 1);
+        }
+        return Array.from(counts, ([label, count]) => ({ label, values: [count] }));
+    }, [filteredContracts]);
+    const remainingQuota = selectedQuota ? Number(selectedQuota.allocated_quantity) - Number(selectedQuota.disbursed_quantity) : 0;
     const disbursementRate = metrics.allocatedMt > 0 ? Math.min(100, (metrics.disbursedMt / metrics.allocatedMt) * 100) : 0;
 
     const exportQuotaStatements = (filename: string) => {
@@ -247,9 +283,9 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                 quota.commodity_name,
                 quota.fiscal_period || quota.cycle_name,
                 quota.zone_name || '',
-                quota.allocated_qty,
-                quota.disbursed_qty,
-                Number(quota.allocated_qty) - Number(quota.disbursed_qty),
+                quota.allocated_quantity,
+                quota.disbursed_quantity,
+                Number(quota.allocated_quantity) - Number(quota.disbursed_quantity),
             ]),
         );
     };
@@ -272,7 +308,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
     const openDisbursementDialog = (quotaId?: string | number) => {
         const quota = quotaId
             ? quotaLedger.find((item) => item.id === quotaId)
-            : quotaLedger.find((item) => Number(item.allocated_qty) > Number(item.disbursed_qty));
+            : quotaLedger.find((item) => Number(item.allocated_quantity) > Number(item.disbursed_quantity));
 
         if (!quota) {
             setNotice('There are no quota records with an undistributed allocation.');
@@ -304,7 +340,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
     return (
         <>
             <Head title="Finance & impact" />
-            <div className="min-h-screen bg-[#f6f8fb] text-[#101828]">
+            <div className="min-h-screen max-w-full overflow-x-auto bg-[#f6f8fb] text-[#101828]">
                 <WorkspaceHeader />
                 <header className="hidden">
                     <WorkspaceMobileNavigation />
@@ -343,12 +379,9 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                         <Navigation onNavigate={() => setIsMobileNavigationOpen(false)} />
                     </>
                 )}
-                <div className="lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
+                <div className="min-w-0 lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
                     <WorkspaceSidebar />
-                    <main className="min-w-0 p-4 sm:p-6 lg:p-8">
-                        <div className="mb-4">
-                            <PowerBiReport title="Finance analytics" />
-                        </div>
+                    <main className="min-w-0 max-w-full p-3 sm:p-5 lg:p-6">
                         <div className="mb-7 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
                             <div>
                                 <div className="mb-2 flex gap-2 text-xs font-medium text-[#667085]">
@@ -381,17 +414,17 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                     <FileText className="size-4" />
                                     Statements
                                 </button>
-                                <button
+                                {!isExecutiveReadOnly && <button
                                     type="button"
                                     onClick={() => openDisbursementDialog()}
                                     className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
                                 >
                                     <Plus className="size-4" />
                                     Record disbursement
-                                </button>
+                                </button>}
                             </div>
                         </div>
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Financial metrics">
+                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Financial metrics">
                             {financeMetrics.map(({ label, key, icon: Icon, tone }) => (
                                 <article
                                     key={label}
@@ -404,22 +437,64 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                         </span>
                                     </div>
                                     <p className="mt-5 text-2xl font-semibold tracking-tight text-[#101828]">
-                                        {key === 'contractValue'
+                                        {key === 'contractValue' || key === 'salesRevenue' || key === 'totalExpenses' || key === 'netPosition'
                                             ? formatNumber(metrics[key])
                                             : key === 'activeContracts'
                                               ? metrics[key]
                                               : `${formatNumber(metrics[key])} MT`}
                                     </p>
                                     <p className="mt-4 text-xs text-[#667085]">
-                                        {key === 'contractValue'
-                                            ? 'Recorded value; source does not specify currency'
+                                        {key === 'salesRevenue'
+                                            ? 'Read-only total from recorded sales'
+                                            : key === 'contractValue'
+                                              ? 'Recorded value; source does not specify currency'
                                             : 'Calculated from stored ERP records'}
                                     </p>
                                 </article>
                             ))}
                         </section>
-                        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
-                            <div className="space-y-4">
+                        <section className="mt-4 grid gap-4 xl:grid-cols-2" aria-label="Financial charts">
+                            <DashboardChart
+                                title="Recorded amounts"
+                                description="Overall ERP monetary totals. The source does not specify the trade value currency."
+                                data={[
+                                    { label: 'Trade value', values: [Number(metrics.contractValue)] },
+                                    { label: 'Sales revenue', values: [Number(metrics.salesRevenue)] },
+                                    { label: 'Expenses', values: [Number(metrics.totalExpenses)] },
+                                    { label: 'Net position', values: [Number(metrics.netPosition)] },
+                                ]}
+                                series={[{ label: 'Recorded amount' }]}
+                                emptyMessage="No financial totals have been recorded yet."
+                            />
+                            <DashboardChart
+                                title="Quota utilization"
+                                description="Overall disbursed and remaining fertilizer quota across all ERP records."
+                                type="donut"
+                                data={[
+                                    { label: 'Disbursed', values: [Number(metrics.disbursedMt)] },
+                                    { label: 'Remaining', values: [Math.max(0, Number(metrics.remainingMt))] },
+                                ]}
+                                series={[{ label: 'Fertilizer quantity' }]}
+                                unit="MT"
+                                emptyMessage="No fertilizer quota has been allocated yet."
+                            />
+                            <DashboardChart
+                                title="Expenses by category"
+                                description="Totals from the shown expense records, across their recorded statuses; older expenses may not be included."
+                                data={expensesByCategory}
+                                series={[{ label: 'Expense amount' }]}
+                                emptyMessage="No expense records are available to chart."
+                            />
+                            <DashboardChart
+                                title="Contract status"
+                                description="Counts from the shown trade contracts, respecting the search and contract status filters."
+                                data={contractsByStatus}
+                                series={[{ label: 'Contracts' }]}
+                                emptyMessage="No trade contracts match the current filters."
+                            />
+                        </section>
+                        <div className="mt-4 grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
+                            <div className="min-w-0 space-y-4">
                                 <Panel title="Trade portfolio and quota position" icon={ChartNoAxesCombined}>
                                     <div className="flex flex-wrap gap-2 px-5 pb-4">
                                         {(['All contracts', 'Active', 'Draft'] as ContractFilter[]).map((option) => (
@@ -437,7 +512,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                             type="button"
                                             onClick={() =>
                                                 router.reload({
-                                                    only: ['metrics', 'quotaLedger', 'tradeContracts', 'financeAuditEvents'],
+                                                    only: ['metrics', 'quotaLedger', 'tradeContracts', 'financeAuditEvents', 'expenses'],
                                                     onSuccess: () => setNotice('Finance figures refreshed from ERP records.'),
                                                 })
                                             }
@@ -464,8 +539,8 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                     <div className="px-5 pt-5 pb-5">
                                         <h3 className="mb-2 text-sm font-medium text-[#344054]">Recent trade contracts</h3>
                                         {filteredContracts.length > 0 ? (
-                                            <div className="overflow-x-auto rounded-md border border-[#eaecf0]">
-                                                <table className="w-full min-w-[620px] text-left text-xs">
+                                            <div className="max-h-[620px] overflow-auto rounded-md border border-[#eaecf0]">
+                                                <table className="w-full min-w-[560px] text-left text-xs">
                                                     <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
                                                         <tr>
                                                             <th className="px-4 py-3">Contract</th>
@@ -484,9 +559,9 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                                                     <span className="block text-[#98a2b3]">{contract.commodity_name}</span>
                                                                 </td>
                                                                 <td className="px-4 py-3 capitalize">{contract.status}</td>
-                                                                <td className="px-4 py-3">{formatNumber(Number(contract.volume_mt ?? 0))}</td>
+                                                                <td className="px-4 py-3">{formatNumber(Number(contract.volume_quantity ?? 0))}</td>
                                                                 <td className="px-4 py-3">
-                                                                    {contract.volume_mt === null || contract.price_per_mt === null
+                                                                    {contract.volume_quantity === null || contract.price_per_unit === null
                                                                         ? 'Not calculable'
                                                                         : formatNumber(contract.contract_value)}
                                                                 </td>
@@ -553,8 +628,8 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                             </select>
                                         </div>
                                     </div>
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full min-w-[720px] text-left">
+                                    <div className="max-h-[620px] overflow-auto">
+                                        <table className="w-full min-w-[620px] text-left">
                                             <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
                                                 <tr>
                                                     <th className="px-5 py-3">Farmer</th>
@@ -581,20 +656,20 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                                                     {quota.fiscal_period || quota.cycle_name}
                                                                 </span>
                                                             </td>
-                                                            <td className="px-5 py-4">{formatNumber(Number(quota.allocated_qty))}</td>
-                                                            <td className="px-5 py-4">{formatNumber(Number(quota.disbursed_qty))}</td>
+                                                            <td className="px-5 py-4">{formatNumber(Number(quota.allocated_quantity))}</td>
+                                                            <td className="px-5 py-4">{formatNumber(Number(quota.disbursed_quantity))}</td>
                                                             <td className="px-5 py-4">
-                                                                {formatNumber(Number(quota.allocated_qty) - Number(quota.disbursed_qty))}
+                                                                {formatNumber(Number(quota.allocated_quantity) - Number(quota.disbursed_quantity))}
                                                             </td>
                                                             <td className="px-5 py-4">
-                                                                <button
+                                                                {!isExecutiveReadOnly && <button
                                                                     type="button"
-                                                                    disabled={Number(quota.allocated_qty) <= Number(quota.disbursed_qty)}
+                                                                    disabled={Number(quota.allocated_quantity) <= Number(quota.disbursed_quantity)}
                                                                     onClick={() => openDisbursementDialog(quota.id)}
                                                                     className="rounded-md border border-[#d0d5dd] px-2.5 py-1.5 text-xs font-medium text-[#344054] hover:bg-[#f9fafb] disabled:cursor-not-allowed disabled:opacity-50"
                                                                 >
                                                                     Record
-                                                                </button>
+                                                                </button>}
                                                             </td>
                                                         </tr>
                                                     ))
@@ -614,23 +689,35 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                     </div>
                                 </Panel>
                             </div>
-                            <aside className="grid content-start gap-4">
+                            <aside className="min-w-0 max-w-full grid content-start gap-2">
                                 <Panel title="Quota fulfillment" icon={BarChart3}>
-                                    <div className="px-5 pb-5">
-                                        <p className="text-sm text-[#667085]">Recorded disbursement against total quota allocations</p>
-                                        <div className="mt-4 h-2 overflow-hidden rounded-full bg-[#f2f4f7]">
+                                    <div className="px-3 pb-3">
+                                        <p className="text-xs leading-4 text-[#667085]">Recorded disbursement against total quota allocations</p>
+                                        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#f2f4f7]">
                                             <div className="h-full rounded-full bg-[#175cd3]" style={{ width: `${disbursementRate}%` }} />
                                         </div>
-                                        <div className="mt-3 flex justify-between gap-2 text-xs text-[#667085]">
+                                        <div className="mt-2 flex justify-between gap-2 text-[11px] text-[#667085]">
                                             <span>{formatNumber(metrics.disbursedMt)} MT disbursed</span>
                                             <span>{disbursementRate.toFixed(1)}%</span>
                                         </div>
-                                        <p className="mt-2 text-xs text-[#98a2b3]">{formatNumber(metrics.remainingMt)} MT remain allocated</p>
+                                        <p className="mt-1 text-[11px] text-[#98a2b3]">{formatNumber(metrics.remainingMt)} MT remain allocated</p>
+                                    </div>
+                                </Panel>
+                                <Panel title="Expense analysis" icon={ReceiptText}>
+                                    <div className="px-3 pb-3">
+                                        <div className="mb-3 flex items-center justify-between gap-2">
+                                            <div><p className="text-[11px] text-[#667085]">Recorded expenses</p><p className="mt-1 text-base font-semibold text-[#101828]">{formatNumber(metrics.totalExpenses)}</p></div>
+                                            <a href={route('finance-impact.export.expenses')} className="inline-flex h-7 items-center gap-1 rounded-md border border-[#d0d5dd] px-2 text-[10px] font-semibold text-[#344054]"><FileDown className="size-3" />CSV</a>
+                                        </div>
+                                        <div className="grid gap-2">
+                                            {expenses.slice(0, 5).map((expense) => <div key={expense.id} className="flex items-center justify-between gap-2 rounded-md bg-[#f9fafb] px-2 py-2 text-[11px]"><div className="min-w-0"><p className="truncate font-medium text-[#344054]">{expense.description}</p><p className="mt-1 truncate text-[10px] text-[#98a2b3]">{expense.category} · {expense.status}</p></div><span className="shrink-0 font-semibold text-[#101828]">{formatNumber(Number(expense.amount))}</span></div>)}
+                                            {expenses.length === 0 && <p className="text-sm text-[#667085]">No expense records available.</p>}
+                                        </div>
                                     </div>
                                 </Panel>
                                 <Panel title="Trade contract status" icon={BriefcaseBusiness}>
-                                    <div className="px-5 pb-5">
-                                        <div className="grid gap-3">
+                                    <div className="px-3 pb-3">
+                                        <div className="grid gap-2">
                                             {[
                                                 'active',
                                                 'draft',
@@ -645,7 +732,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                                 return (
                                                     <div
                                                         key={status}
-                                                        className="flex items-center justify-between rounded-md bg-[#f9fafb] px-3 py-2.5 text-sm"
+                                                        className="flex items-center justify-between rounded-md bg-[#f9fafb] px-2 py-2 text-xs"
                                                     >
                                                         <span className="text-[#475467] capitalize">{status}</span>
                                                         <span className="font-semibold text-[#101828]">{count}</span>
@@ -655,16 +742,16 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                         </div>
                                     </div>
                                 </Panel>
-                                <section className="rounded-lg bg-[#101828] p-5 text-white shadow-[0_1px_2px_rgba(16,24,40,0.2)]">
+                                <section className="rounded-lg bg-[#101828] p-3 text-white shadow-[0_1px_2px_rgba(16,24,40,0.2)]">
                                     <div className="flex items-center gap-2 text-sm font-semibold">
                                         <BadgeDollarSign className="size-4 text-[#84adff]" />
                                         Finance audit trail
                                     </div>
-                                    <p className="mt-4 text-sm font-medium">{financeAuditEvents.length} recent finance events</p>
-                                    <p className="mt-2 text-xs leading-5 text-[#cbd5e1]">
+                                    <p className="mt-3 text-xs font-medium">{financeAuditEvents.length} recent finance events</p>
+                                    <p className="mt-1 text-[11px] leading-4 text-[#cbd5e1]">
                                         Recorded finance changes are stored in ERP audit events. Export the current audit record list.
                                     </p>
-                                    <ul className="mt-4 grid gap-2">
+                                    <ul className="mt-3 grid gap-1.5">
                                         {financeAuditEvents.slice(0, 5).map((event) => (
                                             <li
                                                 key={event.id}

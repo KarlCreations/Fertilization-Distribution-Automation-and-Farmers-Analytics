@@ -24,7 +24,7 @@ class FinanceDisbursementController extends Controller
 
             abort_if($quota === null, 404);
 
-            $remaining = (float) $quota->allocated_qty - (float) $quota->disbursed_qty;
+            $remaining = (float) $quota->allocated_quantity - (float) $quota->disbursed_quantity;
 
             if ($quantity > $remaining) {
                 throw ValidationException::withMessages([
@@ -34,7 +34,7 @@ class FinanceDisbursementController extends Controller
 
             DB::table('erp_farmer_quotas')
                 ->where('id', $quotaId)
-                ->increment('disbursed_qty', $quantity);
+                ->increment('disbursed_quantity', $quantity);
 
             DB::table('erp_audit_events')->insert([
                 'user_id' => $request->user()->id,

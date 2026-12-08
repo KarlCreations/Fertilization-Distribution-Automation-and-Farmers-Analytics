@@ -80,26 +80,27 @@ class FarmerQuotaController extends Controller
     }
 
     /**
-     * @return array{farmer_id: int, cycle_id: int, commodity_id: int, allocated_qty: int|float, disbursed_qty: int|float}
+     * @return array{farmer_id: int, subsidy_cycle_id: int, commodity_id: int, allocated_quantity: int|float, disbursed_quantity: int|float, status?: string}
      */
     private function validatedData(Request $request, ?int $farmerQuota = null): array
     {
         $data = $request->validate([
             'farmer_id' => ['required', 'integer', 'exists:erp_farmers,id'],
-            'cycle_id' => ['required', 'integer', 'exists:erp_subsidy_cycles,id'],
-            'commodity_id' => ['required', 'integer', 'exists:erp_commodities,id'],
-            'allocated_qty' => ['required', 'numeric', 'min:0'],
-            'disbursed_qty' => ['required', 'numeric', 'min:0'],
+            'subsidy_cycle_id' => ['required', 'integer', 'exists:erp_subsidy_cycles,id'],
+            'commodity_id' => ['required', 'integer', Rule::exists('erp_commodities', 'id')->where(fn ($query) => $query->where('category', 'fertilizer')->where('is_active', true))],
+            'allocated_quantity' => ['required', 'numeric', 'min:0'],
+            'disbursed_quantity' => ['required', 'numeric', 'min:0'],
+            'status' => ['sometimes', Rule::in(['pending', 'approved', 'rejected', 'scheduled', 'ready_for_pickup', 'released', 'completed'])],
         ]);
 
-        if ((float) $data['disbursed_qty'] > (float) $data['allocated_qty']) {
+        if ((float) $data['disbursed_quantity'] > (float) $data['allocated_quantity']) {
             throw ValidationException::withMessages([
-                'disbursed_qty' => 'Disbursed quantity cannot exceed the allocated quantity.',
+                'disbursed_quantity' => 'Disbursed quantity cannot exceed the allocated quantity.',
             ]);
         }
 
         $uniqueRule = Rule::unique('erp_farmer_quotas', 'farmer_id')
-            ->where('cycle_id', $data['cycle_id'])
+            ->where('subsidy_cycle_id', $data['subsidy_cycle_id'])
             ->where('commodity_id', $data['commodity_id']);
 
         if ($farmerQuota !== null) {

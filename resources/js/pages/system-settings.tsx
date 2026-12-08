@@ -6,6 +6,7 @@ import {
     Database,
     Download,
     FileKey2,
+    LayoutDashboard,
     Leaf,
     LogOut,
     Package,
@@ -18,6 +19,7 @@ import {
     UserCog,
     UsersRound,
     Vault,
+    WalletCards,
 } from 'lucide-react';
 
 import WorkspaceNotifications from '@/components/workspace-notifications';
@@ -79,6 +81,7 @@ function EmptyState({ title, description, className = '' }: { title: string; des
 }
 
 function Navigation() {
+    const { auth } = usePage<SharedData>().props;
     const links = [
         { label: 'Overview', icon: LayoutDashboard, href: route('dashboard') },
         { label: 'Farmer registry', icon: Sprout, href: route('farmer-registry') },
@@ -86,7 +89,9 @@ function Navigation() {
         { label: 'Trade hub', icon: Truck, href: route('sales-commodities') },
         { label: 'Financials', icon: WalletCards, href: route('finance-impact') },
         { label: 'HR & workforce', icon: UsersRound, href: route('hr-workforce') },
-        { label: 'System administration', icon: UserCog, href: route('system-admin') },
+        ...(['admin', 'operations_director'].includes(String(auth.user.role))
+            ? [{ label: 'System administration', icon: UserCog, href: route('system-admin') }]
+            : []),
         { label: 'System settings', icon: Settings, href: route('system-settings'), active: true },
     ];
 
@@ -143,8 +148,9 @@ export default function SystemSettings({ databaseStatus, auditEvents }: { databa
     const [settingsSearch, setSettingsSearch] = useState('');
     const passwordForm = useForm({ current_password: '', password: '', password_confirmation: '' });
     const matchingConfigurationAreas = useMemo(
-        () => configurationAreas.filter(({ title }) => title.toLocaleLowerCase().includes(settingsSearch.trim().toLocaleLowerCase())),
-        [settingsSearch],
+        () => configurationAreas.filter(({ title, routeName }) => (routeName !== 'system-admin' || ['admin', 'operations_director'].includes(String(auth.user.role)))
+            && title.toLocaleLowerCase().includes(settingsSearch.trim().toLocaleLowerCase())),
+        [auth.user.role, settingsSearch],
     );
     const matchingAuditEvents = useMemo(() => {
         const query = auditSearch.trim().toLocaleLowerCase();

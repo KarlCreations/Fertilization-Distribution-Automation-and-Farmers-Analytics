@@ -32,7 +32,7 @@ class StockMovementController extends Controller
             }
 
             $quantity = (float) $data['quantity'];
-            $sourceQuantity = (float) $source->on_hand_qty;
+            $sourceQuantity = (float) $source->on_hand_quantity;
 
             if ($quantity > $sourceQuantity) {
                 throw ValidationException::withMessages(['quantity' => 'The transfer quantity cannot exceed the source depot stock.']);
@@ -52,15 +52,21 @@ class StockMovementController extends Controller
                 ->where('batch_id', $source->batch_id)
                 ->lockForUpdate()
                 ->first();
-            $destinationQuantity = (float) ($destinationStock->on_hand_qty ?? 0);
+            $destinationQuantity = (float) ($destinationStock->on_hand_quantity ?? 0);
             $nextDestinationQuantity = $destinationQuantity + $quantity;
 
-            if ($destinationStock !== null && $destinationStock->capacity_qty !== null
-                && $nextDestinationQuantity > (float) $destinationStock->capacity_qty) {
+            if ($destinationStock !== null && $destinationStock->capacity_quantity !== null
+                && $nextDestinationQuantity > (float) $destinationStock->capacity_quantity) {
                 throw ValidationException::withMessages(['quantity' => 'The transfer would exceed the destination stock capacity.']);
             }
 
+<<<<<<< HEAD
             $unit = (string) DB::table('erp_commodities')->where('id', $source->commodity_id)->value('unit');
+=======
+            $depotQuantity = (float) DB::table('erp_stock_levels')
+                ->where('depot_id', $destination->id)
+                ->sum('on_hand_quantity');
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
 
             if ($destination->capacity_mt !== null && strtoupper(trim($unit)) === 'MT') {
                 $depotQuantity = (float) DB::table('erp_stock_levels')
@@ -77,8 +83,8 @@ class StockMovementController extends Controller
             $now = now();
             $nextSourceQuantity = $sourceQuantity - $quantity;
             DB::table('erp_stock_levels')->where('id', $source->id)->update([
-                'on_hand_qty' => $nextSourceQuantity,
-                'status' => $this->statusFor($nextSourceQuantity, $source->reorder_point),
+                'on_hand_quantity' => $nextSourceQuantity,
+                'status' => $this->statusFor($nextSourceQuantity, $source->reorder_threshold, $source->out_of_stock_threshold),
                 'updated_at' => $now,
             ]);
 
@@ -87,19 +93,20 @@ class StockMovementController extends Controller
                     'depot_id' => $destination->id,
                     'batch_id' => $source->batch_id,
                     'commodity_id' => $source->commodity_id,
-                    'on_hand_qty' => $nextDestinationQuantity,
-                    'capacity_qty' => null,
-                    'reorder_point' => $source->reorder_point,
+                    'on_hand_quantity' => $nextDestinationQuantity,
+                    'capacity_quantity' => null,
+                    'reorder_threshold' => $source->reorder_threshold,
+                    'out_of_stock_threshold' => $source->out_of_stock_threshold,
                     'runway_days' => null,
-                    'status' => $this->statusFor($nextDestinationQuantity, $source->reorder_point),
+                    'status' => $this->statusFor($nextDestinationQuantity, $source->reorder_threshold, $source->out_of_stock_threshold),
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
             } else {
                 $destinationStockId = $destinationStock->id;
                 DB::table('erp_stock_levels')->where('id', $destinationStockId)->update([
-                    'on_hand_qty' => $nextDestinationQuantity,
-                    'status' => $this->statusFor($nextDestinationQuantity, $destinationStock->reorder_point),
+                    'on_hand_quantity' => $nextDestinationQuantity,
+                    'status' => $this->statusFor($nextDestinationQuantity, $destinationStock->reorder_threshold, $destinationStock->out_of_stock_threshold),
                     'updated_at' => $now,
                 ]);
             }
@@ -135,13 +142,13 @@ class StockMovementController extends Controller
                 throw ValidationException::withMessages(['stock_level_id' => 'The selected stock record is no longer available.']);
             }
 
-            $previousQuantity = (float) $stock->on_hand_qty;
+            $previousQuantity = (float) $stock->on_hand_quantity;
             $countedQuantity = (float) $data['counted_qty'];
             $now = now();
 
             DB::table('erp_stock_levels')->where('id', $stock->id)->update([
-                'on_hand_qty' => $countedQuantity,
-                'status' => $this->statusFor($countedQuantity, $stock->reorder_point),
+                'on_hand_quantity' => $countedQuantity,
+                'status' => $this->statusFor($countedQuantity, $stock->reorder_threshold, $stock->out_of_stock_threshold),
                 'updated_at' => $now,
             ]);
 
@@ -156,9 +163,9 @@ class StockMovementController extends Controller
         return to_route('inventory-warehouses')->with('success', 'Inventory count reconciled.');
     }
 
-    private function statusFor(float $quantity, mixed $reorderPoint): string
+    private function statusFor(float $quantity, mixed $reorderPoint, mixed $outOfStockThreshold): string
     {
-        if ($quantity <= 0) {
+        if ($quantity <= (float) ($outOfStockThreshold ?? 0)) {
             return 'out_of_stock';
         }
 
