@@ -34,6 +34,7 @@ export interface SharedData {
             href: string;
             createdAt: string;
             isRead: boolean;
+            type?: string;
         }[];
     };
     flash: {

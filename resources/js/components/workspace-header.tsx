@@ -66,7 +66,7 @@ const defaultNotifications: NotificationItem[] = [
 ];
 
 export default function WorkspaceHeader() {
-    const { auth } = usePage<SharedData>().props;
+    const { auth, notifications: workspaceNotifications } = usePage<SharedData>().props;
     const systemName = import.meta.env.VITE_APP_NAME || 'Fertilization & Farmers Analytics';
 
     const [searchQuery, setSearchQuery] = useState('');
@@ -78,7 +78,10 @@ export default function WorkspaceHeader() {
     const searchRef = useRef<HTMLDivElement>(null);
     const notifRef = useRef<HTMLDivElement>(null);
 
-    const unreadCount = notifications.filter((n) => !n.read).length;
+    const persistedNotifications = auth.user.role === 'farmer' ? workspaceNotifications?.items ?? [] : [];
+    const unreadCount = auth.user.role === 'farmer'
+        ? workspaceNotifications?.unreadCount ?? 0
+        : notifications.filter((n) => !n.read).length;
 
     // Close dropdowns on click outside
     useEffect(() => {
@@ -95,10 +98,18 @@ export default function WorkspaceHeader() {
     }, []);
 
     const markAllRead = () => {
+        if (auth.user.role === 'farmer') {
+            router.post(route('notifications.read-all'), {}, { preserveScroll: true });
+            return;
+        }
         setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     };
 
     const toggleNotif = (id: number) => {
+        if (auth.user.role === 'farmer') {
+            router.post(route('notifications.read', { event: id }), {}, { preserveScroll: true });
+            return;
+        }
         setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
     };
 
@@ -267,7 +278,7 @@ export default function WorkspaceHeader() {
                             </div>
 
                             <div className="max-h-80 overflow-y-auto divide-y divide-[#f2f4f7] dark:divide-gray-800">
-                                {notifications.map((n) => (
+                                {(auth.user.role === 'farmer' ? persistedNotifications.map((item) => ({ id: item.id, title: item.title, description: item.description, time: new Date(item.createdAt).toLocaleString(), read: item.isRead, type: item.type === 'farmer' ? 'warning' as const : 'info' as const })) : notifications).map((n) => (
                                     <div
                                         key={n.id}
                                         onClick={() => toggleNotif(n.id)}

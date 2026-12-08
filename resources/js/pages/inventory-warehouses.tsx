@@ -80,6 +80,16 @@ function EmptyState({ title, description, className = '' }: { title: string; des
     );
 }
 
+function ZoneBoundaryEditor({ zones }: { zones: ZoneBoundary[] }) {
+    return <section className="mt-4 rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm">
+        <h2 className="text-sm font-semibold text-[#101828]">Davao del Sur service zones</h2>
+        <p className="mt-1 text-xs text-[#667085]">Each listed municipality and Digos City has its own administrative boundary. Farmer locations outside these boundaries are rejected.</p>
+        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {zones.map((zone) => <div key={zone.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] px-3 py-2.5 text-xs font-medium text-[#344054]">{zone.name}</div>)}
+        </div>
+    </section>;
+}
+
 function Navigation() {
     return (
         <aside className="hidden min-h-[calc(100vh-4rem)] border-r border-[#eaecf0] bg-white p-3 lg:block">
@@ -174,6 +184,7 @@ type StockRecord = {
     status: string | null;
 };
 type DepotUtilization = { id: number; name: string; capacity_mt: number | null; on_hand_quantity: number };
+type ZoneBoundary = { id: number; name: string };
 type InventoryEvent = {
     id: number;
     action: 'received' | 'outgoing_recorded' | 'transferred' | 'reconciled';
@@ -224,6 +235,7 @@ export default function InventoryWarehouses({
     inventoryMetrics,
     stockRecords,
     depots,
+    zoneBoundaries,
     depotUtilization,
     recentInventoryEvents,
     latestReconciliation,
@@ -234,6 +246,7 @@ export default function InventoryWarehouses({
     inventoryMetrics: Record<string, number>;
     stockRecords: StockRecord[];
     depots: { id: number; name: string }[];
+    zoneBoundaries: ZoneBoundary[];
     depotUtilization: DepotUtilization[];
     recentInventoryEvents: InventoryEvent[];
     latestReconciliation: { created_at: string; target_id: string | null; user_name: string | null } | null;
@@ -381,6 +394,7 @@ export default function InventoryWarehouses({
                                 </article>
                             ))}
                         </section>
+                        <ZoneBoundaryEditor zones={zoneBoundaries} />
                         <CrudManager
                             id="fertilizer-crud"
                             title="Commodity"
