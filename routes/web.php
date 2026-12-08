@@ -510,7 +510,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('inventory-warehouses', function () {
         return Inertia::render('inventory-warehouses', [
             'inventoryMetrics' => [
-                'stockOnHand' => DB::table('erp_stock_levels')->sum('on_hand_qty'),
+                'stockOnHand' => DB::table('erp_stock_levels')
+                    ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                    ->where('erp_commodities.unit', 'MT')
+                    ->sum('erp_stock_levels.on_hand_qty'),
                 'reorderAlerts' => DB::table('erp_stock_levels')->where('status', 'reorder_due')->count(),
                 'batchCount' => DB::table('erp_stock_batches')->count(),
                 'depotCount' => DB::table('erp_depots')->count(),
@@ -529,8 +532,13 @@ Route::middleware(['auth'])->group(function () {
                     'erp_stock_levels.commodity_id',
                     'erp_commodities.sku',
                     'erp_commodities.name as commodity_name',
+                    'erp_commodities.category',
+                    'erp_commodities.unit',
                     'erp_depots.name as depot_name',
                     'erp_stock_batches.lot_no',
+                    'erp_stock_batches.supplier_name',
+                    'erp_stock_batches.received_at',
+                    'erp_stock_batches.expires_on',
                     'erp_stock_levels.on_hand_qty',
                     'erp_stock_levels.capacity_qty',
                     'erp_stock_levels.reorder_point',
@@ -540,9 +548,13 @@ Route::middleware(['auth'])->group(function () {
             'depots' => DB::table('erp_depots')->orderBy('name')->get(['id', 'name', 'capacity_mt']),
             'depotUtilization' => DB::table('erp_depots')
                 ->leftJoin('erp_stock_levels', 'erp_stock_levels.depot_id', '=', 'erp_depots.id')
+                ->leftJoin('erp_commodities', function ($join): void {
+                    $join->on('erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                        ->where('erp_commodities.unit', '=', 'MT');
+                })
                 ->groupBy('erp_depots.id', 'erp_depots.name', 'erp_depots.capacity_mt')
                 ->orderBy('erp_depots.name')
-                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(erp_stock_levels.on_hand_qty), 0) as on_hand_qty')
+                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(CASE WHEN erp_commodities.id IS NOT NULL THEN erp_stock_levels.on_hand_qty ELSE 0 END), 0) as on_hand_qty')
                 ->get()
                 ->map(fn (object $depot): array => [
                     'id' => (int) $depot->id,
@@ -554,7 +566,7 @@ Route::middleware(['auth'])->group(function () {
             'recentInventoryEvents' => DB::table('erp_audit_events')
                 ->leftJoin('users', 'users.id', '=', 'erp_audit_events.user_id')
                 ->where('erp_audit_events.module', 'inventory')
-                ->whereIn('erp_audit_events.action', ['transferred', 'reconciled'])
+                ->whereIn('erp_audit_events.action', ['received', 'transferred', 'reconciled'])
                 ->latest('erp_audit_events.id')
                 ->limit(8)
                 ->get([
@@ -584,7 +596,7 @@ Route::middleware(['auth'])->group(function () {
                     'erp_audit_events.target_id',
                     'users.name as user_name',
                 ]),
-            'commodities' => DB::table('erp_commodities')->orderBy('name')->get(['id', 'name', 'sku']),
+            'commodities' => DB::table('erp_commodities')->orderBy('name')->get(['id', 'name', 'sku', 'category', 'unit']),
             'batches' => DB::table('erp_stock_batches')->orderByDesc('id')->get(['id', 'lot_no', 'commodity_id']),
         ]);
     })->middleware('role:executive,admin,operations_director,inventory,inventory_staff,subsidy,subsidy_staff,field_operations,field_operations_staff,sales,sales_staff')->name('inventory-warehouses');

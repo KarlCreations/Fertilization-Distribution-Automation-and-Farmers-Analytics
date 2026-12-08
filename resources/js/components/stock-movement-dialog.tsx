@@ -10,6 +10,7 @@ type StockOption = {
     lot_no: string;
     depot_name: string;
     on_hand_qty: number;
+    unit: string;
 };
 
 type DepotOption = { id: number; name: string };
@@ -65,6 +66,8 @@ export default function StockMovementDialog({
 
     const isTransfer = workflow === 'transfer';
     const selectedStockId = isTransfer ? form.data.source_stock_level_id : form.data.stock_level_id;
+    const selectedStock = stocks.find((stock) => String(stock.id) === selectedStockId);
+    const unit = selectedStock?.unit ?? 'units';
 
     return (
         <Dialog
@@ -101,7 +104,7 @@ export default function StockMovementDialog({
                             <option value="">Select stock and depot</option>
                             {stocks.map((stock) => (
                                 <option key={stock.id} value={stock.id}>
-                                    {stock.commodity_name} · {stock.lot_no} · {stock.depot_name} ({Number(stock.on_hand_qty).toLocaleString()} MT)
+                                    {stock.commodity_name} · {stock.lot_no} · {stock.depot_name} ({Number(stock.on_hand_qty).toLocaleString()} {stock.unit})
                                 </option>
                             ))}
                         </select>
@@ -135,7 +138,7 @@ export default function StockMovementDialog({
                                 )}
                             </label>
                             <label className="grid gap-1.5 text-sm font-medium text-[#344054]">
-                                Quantity to transfer (MT)
+                                Quantity to transfer ({unit})
                                 <input
                                     required
                                     min="0.01"
@@ -151,7 +154,7 @@ export default function StockMovementDialog({
                     ) : (
                         <>
                             <label className="grid gap-1.5 text-sm font-medium text-[#344054]">
-                                Counted quantity (MT)
+                                Counted quantity ({unit})
                                 <input
                                     required
                                     min="0"
