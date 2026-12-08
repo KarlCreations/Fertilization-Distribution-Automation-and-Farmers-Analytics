@@ -29,6 +29,7 @@ export default function CrudManager({
     createUrl,
     updateUrl,
     deleteUrl,
+    formDescription = 'Set stock quantities and thresholds. Status is calculated automatically.',
     totalRecordCount,
     emptyMessage = 'No records yet.',
     canManage = true,
@@ -42,6 +43,7 @@ export default function CrudManager({
     createUrl: string;
     updateUrl: (id: number) => string;
     deleteUrl: (id: number) => string;
+    formDescription?: string;
     totalRecordCount?: number;
     emptyMessage?: string;
     canManage?: boolean;
@@ -122,7 +124,7 @@ export default function CrudManager({
                 <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto bg-white">
                     <DialogHeader>
                         <DialogTitle>{editingId === null ? `Add ${title}` : `Edit ${title}`}</DialogTitle>
-                        <DialogDescription>Set stock quantities and thresholds. Status is calculated automatically.</DialogDescription>
+                        <DialogDescription>{formDescription}</DialogDescription>
                     </DialogHeader>
                     <form onSubmit={submit} className="grid gap-4 py-4 sm:grid-cols-2">
                     {fields.filter((field) => !(editingId === null && field.hideOnCreate)).map((field) => (

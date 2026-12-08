@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
-import ListPagination from '@/components/list-pagination';
+import ListPagination, { DEFAULT_PAGE_SIZE } from '@/components/list-pagination';
 
 type Farmer = {
     id: number;
@@ -79,6 +79,10 @@ const statusStyles: Record<string, string> = {
 const inputClass =
     'w-full rounded-lg border border-[#d0e0d5] bg-white px-3 py-2.5 text-sm text-[#173b2b] outline-none transition focus:border-[#176b45] focus:ring-2 focus:ring-[#176b45]/10';
 
+function normalizeSearch(value: string | null | undefined): string {
+    return (value ?? '').trim().toLowerCase();
+}
+
 export default function FieldActivities({
     activities,
     farmers,
@@ -99,6 +103,7 @@ export default function FieldActivities({
     const [viewingRequest, setViewingRequest] = useState<EditRequest | null>(null);
 
     function changePeriod(nextPeriod: 'week' | 'month') {
+        setActivitiesPage(1);
         router.get('/field-activities', { period: nextPeriod }, { preserveState: true, replace: true });
     }
 
@@ -122,24 +127,53 @@ export default function FieldActivities({
         farm_photo: null as File | null,
     });
 
+    const editRequestForm = useForm({
+        inspection_notes: '',
+        result: '',
+        season_progress: '',
+    });
+
+    const reviewForm = useForm<{ status: 'approved' | 'rejected' }>({
+        status: 'approved',
+    });
+
     function scheduleActivity(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
+        if (scheduleForm.processing) {
+            return;
+        }
+
         scheduleForm.post('/field-activities', {
             preserveScroll: true,
-            onSuccess: () => scheduleForm.reset(),
+            onSuccess: () => {
+                scheduleForm.reset();
+                scheduleForm.clearErrors();
+            },
         });
     }
 
     function openUpdate(activity: Activity) {
+        if (updateForm.processing || editRequestForm.processing) {
+            return;
+        }
+
+        updateForm.reset();
+        updateForm.clearErrors();
+        editRequestForm.reset();
+        editRequestForm.clearErrors();
         setEditingActivity(activity);
         setIsRequestingEdit(activity.status === 'completed' && !canManageAssignments);
 
+        const inspectionNotes = activity.inspection_notes ?? '';
+        const result = activity.result ?? '';
+        const seasonProgress = activity.season_progress?.toString() ?? '';
+
         updateForm.setData({
             status: activity.status,
-            inspection_notes: activity.inspection_notes ?? '',
-            result: activity.result ?? '',
-            season_progress: activity.season_progress?.toString() ?? '',
+            inspection_notes: inspectionNotes,
+            result,
+            season_progress: seasonProgress,
             lot_title: activity.lot_title ?? '',
             crop_type: activity.crop_type ?? '',
             farm_area_hectares: activity.farm_area_hectares?.toString() ?? '',
@@ -147,19 +181,89 @@ export default function FieldActivities({
             farm_longitude: activity.farm_longitude?.toString() ?? '',
             farm_photo: null,
         });
+        editRequestForm.setData({
+            inspection_notes: inspectionNotes,
+            result,
+            season_progress: seasonProgress,
+        });
+    }
+
+    function resetUpdateModal() {
+        setEditingActivity(null);
+        setIsRequestingEdit(false);
+        updateForm.reset();
+        updateForm.clearErrors();
+        editRequestForm.reset();
+        editRequestForm.clearErrors();
+    }
+
+    function closeUpdateModal() {
+        if (updateForm.processing || editRequestForm.processing) {
+            return;
+        }
+
+        resetUpdateModal();
     }
 
     function saveUpdate(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
 
-        if (!editingActivity) return;
-
-        const options = { preserveScroll: true, onSuccess: () => { setEditingActivity(null); setIsRequestingEdit(false); } };
-        if (isRequestingEdit) {
-            updateForm.post(`/field-activities/${editingActivity.id}/edit-request`, options);
-        } else {
-            updateForm.patch(`/field-activities/${editingActivity.id}`, { ...options, forceFormData: true });
+        if (
+            !editingActivity ||
+            updateForm.processing ||
+            editRequestForm.processing
+        ) {
+            return;
         }
+
+        if (isRequestingEdit) {
+            editRequestForm.post(
+                `/field-activities/${editingActivity.id}/edit-request`,
+                {
+                    preserveScroll: true,
+                    onSuccess: resetUpdateModal,
+                },
+            );
+            return;
+        }
+
+        updateForm.patch(`/field-activities/${editingActivity.id}`, {
+            preserveScroll: true,
+            forceFormData: true,
+            onSuccess: resetUpdateModal,
+        });
+    }
+
+    function reviewEditRequest(status: 'approved' | 'rejected') {
+        if (!viewingRequest || reviewForm.processing) {
+            return;
+        }
+
+        reviewForm.clearErrors();
+        reviewForm.transform(() => ({ status }));
+        reviewForm.patch(
+            route('field-activities.edit-request.review', viewingRequest.id),
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setViewingRequest(null);
+                    reviewForm.reset();
+                },
+                onFinish: () => {
+                    reviewForm.transform((data) => data);
+                },
+            },
+        );
+    }
+
+    function closeReviewRequest() {
+        if (reviewForm.processing) {
+            return;
+        }
+
+        setViewingRequest(null);
+        reviewForm.reset();
+        reviewForm.clearErrors();
     }
 
     const pendingCount = activities.filter(
@@ -174,13 +278,13 @@ export default function FieldActivities({
         (activity) => activity.status === 'completed',
     ).length;
 
+    const employeeQuery = normalizeSearch(employeeSearch);
     const filteredEmployees = employees.filter((employee) =>
-        employee.name.toLowerCase().includes(employeeSearch.toLowerCase()),
+        normalizeSearch(employee.name).includes(employeeQuery),
     );
 
+    const activityQuery = normalizeSearch(search);
     const filteredActivities = activities.filter((activity) => {
-        const query = search.trim().toLowerCase();
-
         const searchableValues = [
             activity.farmer_name,
             activity.national_id,
@@ -191,7 +295,7 @@ export default function FieldActivities({
         ];
 
         const matchesSearch = searchableValues.some((value) =>
-            value.toLowerCase().includes(query),
+            normalizeSearch(value).includes(activityQuery),
         );
 
         const matchesStatus =
@@ -200,6 +304,18 @@ export default function FieldActivities({
         return matchesSearch && matchesStatus;
     });
 
+    const totalActivityPages = Math.max(
+        1,
+        Math.ceil(filteredActivities.length / DEFAULT_PAGE_SIZE),
+    );
+    const currentActivitiesPage = Math.min(
+        Math.max(activitiesPage, 1),
+        totalActivityPages,
+    );
+    const paginatedActivities = filteredActivities.slice(
+        (currentActivitiesPage - 1) * DEFAULT_PAGE_SIZE,
+        currentActivitiesPage * DEFAULT_PAGE_SIZE,
+    );
     const metrics = [
         {
             label: 'Total Activities',
@@ -545,9 +661,10 @@ export default function FieldActivities({
                                             <input
                                                 type="search"
                                                 value={search}
-                                                onChange={(e) =>
-                                                    setSearch(e.target.value)
-                                                }
+                                                onChange={(e) => {
+                                                    setSearch(e.target.value);
+                                                    setActivitiesPage(1);
+                                                }}
                                                 placeholder="Search farmer or employee..."
                                                 aria-label="Search field activities"
                                                 className={`${inputClass} py-2 pl-9 sm:w-64`}
@@ -556,9 +673,10 @@ export default function FieldActivities({
 
                                         <select
                                             value={statusFilter}
-                                            onChange={(e) =>
-                                                setStatusFilter(e.target.value)
-                                            }
+                                            onChange={(e) => {
+                                                setStatusFilter(e.target.value);
+                                                setActivitiesPage(1);
+                                            }}
                                             className={`${inputClass} py-2 sm:w-40`}
                                             aria-label="Filter by status"
                                         >
@@ -611,7 +729,7 @@ export default function FieldActivities({
                                     </thead>
 
                                     <tbody className="divide-y divide-[#e6eee8]">
-                                        {filteredActivities.slice((activitiesPage - 1) * 20, activitiesPage * 20).map((activity) => (
+                                        {paginatedActivities.map((activity) => (
                                             <tr
                                                 key={activity.id}
                                                 className="transition-colors hover:bg-[#f5faf6]"
@@ -729,10 +847,15 @@ export default function FieldActivities({
 
                             <div className="border-t border-[#e0ebe3] px-4 py-3">
                                 <p className="text-xs text-[#667085]">
-                                    Showing {filteredActivities.length} of{' '}
-                                    {activities.length} activities
+                                    Showing {paginatedActivities.length} of{' '}
+                                    {filteredActivities.length} activities
                                 </p>
-                                <ListPagination total={filteredActivities.length} page={activitiesPage} onPageChange={setActivitiesPage} />
+                                <ListPagination
+                                    total={filteredActivities.length}
+                                    page={currentActivitiesPage}
+                                    pageSize={DEFAULT_PAGE_SIZE}
+                                    onPageChange={setActivitiesPage}
+                                />
                             </div>
                         </section>
                     </div>
@@ -775,14 +898,14 @@ export default function FieldActivities({
             )}
 
             {viewingRequest && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#10271b]/50 p-4 backdrop-blur-[2px]" onClick={(event) => event.target === event.currentTarget && setViewingRequest(null)}>
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#10271b]/50 p-4 backdrop-blur-[2px]" onClick={(event) => event.target === event.currentTarget && closeReviewRequest()}>
                     <div className="w-full max-w-lg rounded-2xl border border-[#dce8df] bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b border-[#e0ebe3] p-5">
                             <div><h2 className="font-semibold text-[#173b2b]">Review Edit Request</h2><p className="mt-1 text-sm text-[#667085]">Activity #{viewingRequest.activity_id} · {viewingRequest.requested_by_name}</p></div>
-                            <button type="button" onClick={() => setViewingRequest(null)} className="rounded-lg p-2 text-[#667085] hover:bg-[#f0f7f2]" aria-label="Close request review"><X className="h-5 w-5" /></button>
+                            <button type="button" onClick={closeReviewRequest} className="rounded-lg p-2 text-[#667085] hover:bg-[#f0f7f2]" aria-label="Close request review"><X className="h-5 w-5" /></button>
                         </div>
                         <div className="space-y-4 p-5"><div><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Requested inspection notes</p><p className="mt-1 whitespace-pre-wrap rounded-lg bg-[#f8fbf9] p-3 text-sm text-[#344054]">{viewingRequest.inspection_notes || 'No inspection notes provided.'}</p></div><div><p className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Requested findings</p><p className="mt-1 whitespace-pre-wrap rounded-lg bg-[#f8fbf9] p-3 text-sm text-[#344054]">{viewingRequest.result || 'No findings provided.'}</p></div></div>
-                        <div className="flex justify-end gap-2 border-t border-[#e0ebe3] p-5"><button type="button" onClick={() => { router.patch(route('field-activities.edit-request.review', viewingRequest.id), { status: 'rejected' }, { preserveScroll: true }); setViewingRequest(null); }} className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700">Reject</button><button type="button" onClick={() => { router.patch(route('field-activities.edit-request.review', viewingRequest.id), { status: 'approved' }, { preserveScroll: true }); setViewingRequest(null); }} className="rounded-md bg-[#176b45] px-3 py-1.5 text-xs font-semibold text-white">Approve</button></div>
+                        <div className="flex justify-end gap-2 border-t border-[#e0ebe3] p-5"><button type="button" onClick={() => reviewEditRequest('rejected')} disabled={reviewForm.processing} className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700">Reject</button><button type="button" onClick={() => reviewEditRequest('approved')} disabled={reviewForm.processing} className="rounded-md bg-[#176b45] px-3 py-1.5 text-xs font-semibold text-white">Approve</button></div>
                     </div>
                 </div>
             )}
@@ -793,7 +916,7 @@ export default function FieldActivities({
                     className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#10271b]/50 p-4 backdrop-blur-[2px]"
                     onClick={(e) => {
                         if (e.target === e.currentTarget) {
-                            setEditingActivity(null);
+                            closeUpdateModal();
                         }
                     }}
                 >
@@ -811,7 +934,7 @@ export default function FieldActivities({
 
                             <button
                                 type="button"
-                                onClick={() => setEditingActivity(null)}
+                                onClick={closeUpdateModal}
                                 className="rounded-lg p-2 text-[#667085] transition hover:bg-[#f0f7f2] hover:text-[#176b45]"
                                 aria-label="Close update form"
                             >
@@ -874,19 +997,29 @@ export default function FieldActivities({
                                 <textarea
                                     rows={3}
                                     value={updateForm.data.inspection_notes}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
                                         updateForm.setData(
                                             'inspection_notes',
                                             e.target.value,
-                                        )
-                                    }
+                                        );
+                                        if (isRequestingEdit) {
+                                            editRequestForm.setData(
+                                                'inspection_notes',
+                                                e.target.value,
+                                            );
+                                        }
+                                    }}
                                     className={inputClass}
                                     placeholder="Record observations from the visit..."
                                 />
 
-                                {updateForm.errors.inspection_notes && (
+                                {(isRequestingEdit
+                                    ? editRequestForm.errors.inspection_notes
+                                    : updateForm.errors.inspection_notes) && (
                                     <p className="mt-1 text-xs text-red-600">
-                                        {updateForm.errors.inspection_notes}
+                                        {isRequestingEdit
+                                            ? editRequestForm.errors.inspection_notes
+                                            : updateForm.errors.inspection_notes}
                                     </p>
                                 )}
                             </div>
@@ -899,19 +1032,29 @@ export default function FieldActivities({
                                 <textarea
                                     rows={3}
                                     value={updateForm.data.result}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
                                         updateForm.setData(
                                             'result',
                                             e.target.value,
-                                        )
-                                    }
+                                        );
+                                        if (isRequestingEdit) {
+                                            editRequestForm.setData(
+                                                'result',
+                                                e.target.value,
+                                            );
+                                        }
+                                    }}
                                     className={inputClass}
                                     placeholder="Record verification results or findings..."
                                 />
 
-                                {updateForm.errors.result && (
+                                {(isRequestingEdit
+                                    ? editRequestForm.errors.result
+                                    : updateForm.errors.result) && (
                                     <p className="mt-1 text-xs text-red-600">
-                                        {updateForm.errors.result}
+                                        {isRequestingEdit
+                                            ? editRequestForm.errors.result
+                                            : updateForm.errors.result}
                                     </p>
                                 )}
                             </div>
@@ -925,19 +1068,30 @@ export default function FieldActivities({
                                     min="0"
                                     max="100"
                                     value={updateForm.data.season_progress}
-                                    onChange={(e) => updateForm.setData('season_progress', e.target.value)}
+                                    onChange={(e) => {
+                                        updateForm.setData('season_progress', e.target.value);
+                                        if (isRequestingEdit) {
+                                            editRequestForm.setData('season_progress', e.target.value);
+                                        }
+                                    }}
                                     className={inputClass}
                                     placeholder="Record crop progress during inspection"
                                 />
-                                {updateForm.errors.season_progress && (
-                                    <p className="mt-1 text-xs text-red-600">{updateForm.errors.season_progress}</p>
+                                {(isRequestingEdit
+                                    ? editRequestForm.errors.season_progress
+                                    : updateForm.errors.season_progress) && (
+                                    <p className="mt-1 text-xs text-red-600">
+                                        {isRequestingEdit
+                                            ? editRequestForm.errors.season_progress
+                                            : updateForm.errors.season_progress}
+                                    </p>
                                 )}
                             </div>
 
                             <div className="flex justify-end gap-3 border-t border-[#e0ebe3] pt-4">
                                 <button
                                     type="button"
-                                    onClick={() => setEditingActivity(null)}
+                                    onClick={closeUpdateModal}
                                     className="rounded-lg border border-[#d0e0d5] px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f5faf6]"
                                 >
                                     Cancel
@@ -945,10 +1099,12 @@ export default function FieldActivities({
 
                                 <button
                                     type="submit"
-                                    disabled={updateForm.processing}
+                                    disabled={isRequestingEdit ? editRequestForm.processing : updateForm.processing}
                                     className="rounded-lg bg-[#176b45] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#125638] disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                    {updateForm.processing
+                                    {(isRequestingEdit
+                                        ? editRequestForm.processing
+                                        : updateForm.processing)
                                         ? 'Saving...'
                                         : 'Save Changes'}
                                 </button>

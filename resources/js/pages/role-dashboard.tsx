@@ -40,6 +40,18 @@ type DashboardData = {
     customMetrics?: Array<{ label: string; value: number; suffix: string }>;
     alerts?: Array<{ title: string; detail: string; tone: 'critical' | 'warning' }>;
     monthlyDemand?: Array<{ name: string; demandQuantity: number; onHandQuantity: number; status: string }>;
+    productTypes?: Array<{ id: number; name: string; category: string; grade: string | null; unit: string }>;
+    allocations?: Array<{
+        id: number;
+        commodity_id: number;
+        commodity_name: string;
+        category: string;
+        grade: string | null;
+        unit: string;
+        allocated_qty: number;
+        disbursed_qty: number;
+        remaining_qty: number;
+    }>;
     metrics: {
         workforceRoster: number;
         fieldReadiness: number;
@@ -139,11 +151,10 @@ const dashboardContent: Record<Role, { title: string; description: string; metri
     },
         
     subsidy: {
-        title: 'Farmer management dashboard',
-        description:
-            'Coordinate farmer registration, field verification, subsidy eligibility, and fertilizer condition visibility for field operations.',
-        metrics: ['Registered farmers', 'Verification queue', 'Subsidy readiness', 'Fertilizer condition'],
-        panels: ['Farmer verification activity', 'Subsidy and voucher workflow', 'Fertilizer condition overview'],
+        title: 'Subsidy Dashboard',
+        description: 'Review real product types, categories, and allocation quantities from ERP records.',
+        metrics: ['Product types', 'Categories', 'Grades', 'Allocation records'],
+        panels: ['Product types and categories', 'Allocation overview'],
     },
     inventory: {
         title: 'Inventory operations dashboard',
@@ -182,10 +193,9 @@ function RoleCharts({ role, data }: { role: Role; data?: DashboardData }) {
         group.push({ label: metric.label, values: [Number(metric.value)] });
         metricGroups.set(unit, group);
     }
-    const registrationsByZone = new Map<string, number>();
-    for (const farmer of data?.newRegisteredFarmers ?? []) {
-        const zone = farmer.zone_name || 'Unassigned';
-        registrationsByZone.set(zone, (registrationsByZone.get(zone) ?? 0) + 1);
+    const productCategories = new Map<string, number>();
+    for (const product of data?.productTypes ?? []) {
+        productCategories.set(product.category, (productCategories.get(product.category) ?? 0) + 1);
     }
 
     return (
@@ -237,11 +247,12 @@ function RoleCharts({ role, data }: { role: Role; data?: DashboardData }) {
                 </>
             ) : (
                 <>
-                    {Array.from(metricGroups, ([unit, metrics]) => (
+                    {role !== 'subsidy' && Array.from(metricGroups, ([unit, metrics]) => (
                         <DashboardChart key={unit} title={unit ? `Operational quantities (${unit})` : 'Operational counts'} description="Current dashboard indicators, grouped by measurement unit." unit={unit || undefined} series={[{ label: 'Value' }]} data={metrics} />
                     ))}
                     {role === 'inventory' && <DashboardChart title="Fertilizer demand and available stock" description="Current month's demand compared with stock for the commodities listed in the demand summary." unit="units" series={[{ label: 'Demand' }, { label: 'On hand' }]} data={(data?.monthlyDemand ?? []).map((item) => ({ label: item.name, values: [Number(item.demandQuantity), Number(item.onHandQuantity)] }))} />}
-                    {role === 'subsidy' && <DashboardChart title="Pending farmer registrations by zone" description="Counts from the new registration records displayed on this dashboard." series={[{ label: 'Farmers' }]} data={Array.from(registrationsByZone, ([label, value]) => ({ label, values: [value] }))} />}
+                        
+                    {role === 'subsidy' && <DashboardChart title="Product types by category" description="Commodity counts grouped by their recorded ERP category." series={[{ label: 'Product types' }]} data={Array.from(productCategories, ([label, value]) => ({ label, values: [value] }))} />}
                     {(role === 'field_operations' || role === 'inventory') && <DashboardChart title="Operational alerts" description="Number of alert notices displayed on this dashboard by severity." type="donut" series={[{ label: 'Alerts' }]} data={data?.alerts ? [
                         { label: 'Critical', values: [data.alerts.filter((alert) => alert.tone === 'critical').length] },
                         { label: 'Warning', values: [data.alerts.filter((alert) => alert.tone === 'warning').length] },
@@ -1053,6 +1064,64 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                             </section>
                         )}
 
+                        {role === 'subsidy' && dashboardData?.productTypes && dashboardData.allocations && (
+                            <div className="mt-6 grid gap-6 xl:grid-cols-2">
+                                <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <Database className="size-4 text-[#175cd3]" /> Product types and categories
+                                    </div>
+                                    <div className="mt-4 space-y-3">
+                                        {dashboardData.productTypes.length === 0 ? (
+                                            <p className="py-6 text-center text-xs text-[#667085] dark:text-gray-400">No product types are recorded.</p>
+                                        ) : (
+                                            dashboardData.productTypes.map((product) => (
+                                                <div key={product.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 text-xs dark:border-gray-800 dark:bg-gray-800/60">
+                                                    <p className="font-semibold text-[#101828] dark:text-white">{product.name}</p>
+                                                    <p className="mt-1 text-[#667085] dark:text-gray-400">
+                                                        Category: {product.category} · Grade: {product.grade || '—'} · Unit: {product.unit}
+                                                    </p>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                </section>
+
+                                <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 p-5 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <WalletCards className="size-4 text-[#175cd3]" /> Allocation overview
+                                    </div>
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full min-w-[680px] text-left text-xs">
+                                            <thead className="bg-[#f9fafb] text-[#667085] dark:bg-gray-800 dark:text-gray-400">
+                                                <tr>
+                                                    <th className="px-4 py-3">Product</th>
+                                                    <th className="px-4 py-3">Category / grade</th>
+                                                    <th className="px-4 py-3">Allocated</th>
+                                                    <th className="px-4 py-3">Disbursed</th>
+                                                    <th className="px-4 py-3">Remaining</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {dashboardData.allocations.map((allocation) => (
+                                                    <tr key={allocation.id} className="border-t border-[#eaecf0] text-[#475467] dark:border-gray-800 dark:text-gray-300">
+                                                        <td className="px-4 py-3 font-medium text-[#101828] dark:text-white">
+                                                            <span className="block">{allocation.commodity_name}</span>
+                                                            <span className="text-[10px] text-[#98a2b3]">Quota #{allocation.id}</span>
+                                                        </td>
+                                                        <td className="px-4 py-3">{allocation.category} / {allocation.grade || '—'}</td>
+                                                        <td className="px-4 py-3">{allocation.allocated_qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {allocation.unit}</td>
+                                                        <td className="px-4 py-3">{allocation.disbursed_qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {allocation.unit}</td>
+                                                        <td className="px-4 py-3">{allocation.remaining_qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {allocation.unit}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                        {dashboardData.allocations.length === 0 && (
+                                            <p className="p-8 text-center text-sm text-[#667085] dark:text-gray-400">No allocation records are available.</p>
+                                        )}
+                                    </div>
+                                </section>
+                            </div>
                         {role === 'subsidy' && dashboardData?.newRegisteredFarmers && (
                             <section className="mt-6 rounded-lg border border-[#b2ddff] bg-white p-5 shadow-sm dark:border-blue-900 dark:bg-gray-900">
                                 <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
@@ -1069,7 +1138,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                         )}
 
                         {/* Panels section */}
-                        {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.alerts ? (
+                        {(role === 'inventory' || role === 'field_operations') && dashboardData?.alerts ? (
                             <div className="mt-6 grid gap-6 xl:grid-cols-2">
                                 <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
                                     <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
@@ -1265,7 +1334,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                     )}
                                 </section>
                             </div>
-                        ) : (
+                        ) : role === 'subsidy' ? null : (
                             <div className="mt-6 grid gap-6 xl:grid-cols-2">
                                 {content.panels.map((title, index) => (
                                     <EmptyPanel key={title} title={title} icon={[Warehouse, Database, ShieldCheck][index]} />
