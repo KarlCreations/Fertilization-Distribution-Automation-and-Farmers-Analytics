@@ -10,7 +10,7 @@ declare global {
     const route: typeof routeFn;
 }
 
-const appName = import.meta.env.VITE_APP_NAME || 'Your System Name';
+const appName = import.meta.env.VITE_APP_NAME || 'Davao Sugar Central Co.';
 
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,

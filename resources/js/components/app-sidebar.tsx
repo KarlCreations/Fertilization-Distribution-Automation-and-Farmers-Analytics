@@ -1,11 +1,10 @@
-import { NavFooter } from '@/components/nav-footer';
 import { NavMain } from '@/components/nav-main';
-import { NavUser } from '@/components/nav-user';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem } from '@/types';
-import { Link } from '@inertiajs/react';
-import { BookOpen, Folder, LayoutGrid } from 'lucide-react';
+import { Link, usePage } from '@inertiajs/react';
+import { LayoutGrid, Settings, Sprout, UserRound } from 'lucide-react';
 import AppLogo from './app-logo';
+import { type SharedData } from '@/types';
 
 const mainNavItems: NavItem[] = [
     {
@@ -15,27 +14,22 @@ const mainNavItems: NavItem[] = [
     },
 ];
 
-const footerNavItems: NavItem[] = [
-    {
-        title: 'Repository',
-        url: 'https://github.com/laravel/react-starter-kit',
-        icon: Folder,
-    },
-    {
-        title: 'Documentation',
-        url: 'https://laravel.com/docs/starter-kits',
-        icon: BookOpen,
-    },
-];
-
 export function AppSidebar() {
+    const { auth } = usePage<SharedData>().props;
+    const farmerNavigation: NavItem[] = auth.user.role === 'farmer' ? [
+        { title: 'Overview', url: route('farmer-dashboard'), icon: LayoutGrid },
+        { title: 'Offerings', url: `${route('farmer-dashboard')}?view=offerings`, icon: Sprout },
+        { title: 'Profile', url: `${route('farmer-dashboard')}?view=profile`, icon: UserRound },
+        { title: 'Settings', url: `${route('farmer-dashboard')}?view=settings`, icon: Settings },
+    ] : [];
+
     return (
         <Sidebar collapsible="icon" variant="inset">
             <SidebarHeader>
                 <SidebarMenu>
                     <SidebarMenuItem>
                         <SidebarMenuButton size="lg" asChild>
-                            <Link href="/dashboard" prefetch>
+                            <Link href={auth.user.role === 'farmer' ? route('farmer-dashboard') : '/dashboard'} prefetch>
                                 <AppLogo />
                             </Link>
                         </SidebarMenuButton>
@@ -44,13 +38,10 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent>
-                <NavMain items={mainNavItems} />
+                <NavMain items={auth.user.role === 'farmer' ? farmerNavigation : mainNavItems} />
             </SidebarContent>
 
-            <SidebarFooter>
-                <NavFooter items={footerNavItems} className="mt-auto" />
-                <NavUser />
-            </SidebarFooter>
+            <SidebarFooter />
         </Sidebar>
     );
 }

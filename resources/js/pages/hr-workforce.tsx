@@ -1,16 +1,12 @@
-import { useState } from 'react';
 import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
-    Bell,
     CalendarClock,
     CheckCircle2,
-    CircleHelp,
     Edit3,
     Eye,
     Leaf,
     MapPinOff,
     MapPinned,
-    Menu,
     Plus,
     Search,
     ShieldCheck,
@@ -20,10 +16,13 @@ import {
     UsersRound,
     X,
 } from 'lucide-react';
+import { useState } from 'react';
 
-import WorkspaceSidebar from '@/components/workspace-sidebar';
+import WorkspaceHelpButton from '@/components/workspace-help-button';
+import WorkspaceNotifications from '@/components/workspace-notifications';
+import WorkspaceSidebar, { WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
-import PowerBiReport from '@/components/power-bi-report';
+import ListPagination from '@/components/list-pagination';
 import { type SharedData } from '@/types';
 
 type WorkforceMetrics = Record<string, number>;
@@ -35,8 +34,7 @@ const metricDefinitions = [
         icon: UsersRound,
         tone: 'bg-[#eff8ff] text-[#175cd3]',
         format: (value: number) => value.toLocaleString(),
-        progress: (metrics: WorkforceMetrics) =>
-            metrics.totalWorkforce > 0 ? (metrics.activeWorkforce / metrics.totalWorkforce) * 100 : 0,
+        progress: (metrics: WorkforceMetrics) => (metrics.totalWorkforce > 0 ? (metrics.activeWorkforce / metrics.totalWorkforce) * 100 : 0),
     },
     {
         key: 'totalWorkforce',
@@ -52,8 +50,7 @@ const metricDefinitions = [
         icon: UserMinus,
         tone: 'bg-[#fef3f2] text-[#b42318]',
         format: (value: number) => value.toLocaleString(),
-        progress: (metrics: WorkforceMetrics) =>
-            metrics.totalWorkforce > 0 ? (metrics.inactiveWorkforce / metrics.totalWorkforce) * 100 : 0,
+        progress: (metrics: WorkforceMetrics) => (metrics.totalWorkforce > 0 ? (metrics.inactiveWorkforce / metrics.totalWorkforce) * 100 : 0),
     },
     {
         key: 'fieldDispatch',
@@ -61,8 +58,7 @@ const metricDefinitions = [
         icon: MapPinned,
         tone: 'bg-[#ecfdf3] text-[#067647]',
         format: (value: number) => value.toLocaleString(),
-        progress: (metrics: WorkforceMetrics) =>
-            metrics.totalWorkforce > 0 ? (metrics.fieldDispatch / metrics.totalWorkforce) * 100 : 0,
+        progress: (metrics: WorkforceMetrics) => (metrics.totalWorkforce > 0 ? (metrics.fieldDispatch / metrics.totalWorkforce) * 100 : 0),
     },
     {
         key: 'unassignedWorkforce',
@@ -70,8 +66,7 @@ const metricDefinitions = [
         icon: MapPinOff,
         tone: 'bg-[#fffaeb] text-[#b54708]',
         format: (value: number) => value.toLocaleString(),
-        progress: (metrics: WorkforceMetrics) =>
-            metrics.totalWorkforce > 0 ? (metrics.unassignedWorkforce / metrics.totalWorkforce) * 100 : 0,
+        progress: (metrics: WorkforceMetrics) => (metrics.totalWorkforce > 0 ? (metrics.unassignedWorkforce / metrics.totalWorkforce) * 100 : 0),
     },
     {
         key: 'workforceReadiness',
@@ -109,7 +104,9 @@ function Panel({
 
 function EmptyState({ title, description, className = '' }: { title: string; description: string; className?: string }) {
     return (
-        <div className={`flex flex-col items-center justify-center rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] px-5 text-center ${className}`}>
+        <div
+            className={`flex flex-col items-center justify-center rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] px-5 text-center ${className}`}
+        >
             <div className="size-2 rounded-full bg-[#b2ddff]" />
             <p className="mt-3 text-sm font-medium text-[#475467]">{title}</p>
             <p className="mt-1 max-w-xs text-xs leading-5 text-[#98a2b3]">{description}</p>
@@ -130,6 +127,7 @@ type LeaveItem = {
 type Employee = {
     id: number;
     employee_code: string;
+    user_id: number;
     department: string | null;
     position: string | null;
     is_active: boolean;
@@ -159,11 +157,10 @@ type Employee = {
     leave_requests?: LeaveItem[];
 };
 
-
 type Zone = {
     id: number;
     name: string;
-    zone_no: number;
+    zone_number: number;
     zone_group: string;
     staff_count: number;
 };
@@ -219,7 +216,8 @@ export default function HrWorkforce({
     shifts: Shift[];
     timelineEvents: TimelineEvent[];
 }) {
-    const { auth, flash } = usePage<SharedData & { flash?: { success?: string; error?: string } }>().props;
+    const { auth } = usePage<SharedData>().props;
+    const isExecutiveReadOnly = auth.user.role === 'executive';
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
 
     // Search and Filter State
@@ -233,6 +231,8 @@ export default function HrWorkforce({
     const [depotFilter, setDepotFilter] = useState('ALL');
     const [sortKey, setSortKey] = useState<EmployeeSortKey>('name');
     const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+    const [employeesPage, setEmployeesPage] = useState(1);
+    const [zonesPage, setZonesPage] = useState(1);
 
     // Modals state
     const [showAddModal, setShowAddModal] = useState(false);
@@ -354,9 +354,7 @@ export default function HrWorkforce({
 
         const isAssigned = Boolean(emp.zone_id || emp.depot_id);
         const matchesAssignment =
-            assignmentFilter === 'ALL' ||
-            (assignmentFilter === 'ASSIGNED' && isAssigned) ||
-            (assignmentFilter === 'UNASSIGNED' && !isAssigned);
+            assignmentFilter === 'ALL' || (assignmentFilter === 'ASSIGNED' && isAssigned) || (assignmentFilter === 'UNASSIGNED' && !isAssigned);
 
         const matchesZone = zoneFilter === 'ALL' || String(emp.zone_id ?? '') === zoneFilter;
         const matchesDepot = depotFilter === 'ALL' || String(emp.depot_id ?? '') === depotFilter;
@@ -407,9 +405,34 @@ export default function HrWorkforce({
     return (
         <>
             <Head title="HR & workforce" />
-            <div className="hr-interface min-h-screen bg-[#f6f8fb] text-[#101828]">
+            <div className="min-h-screen bg-[#f6f8fb] text-[#101828]">
                 <WorkspaceHeader />
-
+                <header className="hidden">
+                    <WorkspaceMobileNavigation />
+                    <div className="flex items-center gap-2">
+                        <span className="flex size-8 items-center justify-center rounded-md bg-[#0b6b4f] text-white">
+                            <Leaf className="size-4" />
+                        </span>
+                        <span className="font-semibold">{systemName}</span>
+                    </div>
+                    <label className="relative mx-auto hidden max-w-md flex-1 md:block">
+                        <span className="sr-only">Search workforce</span>
+                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#98a2b3]" />
+                        <input
+                            className="h-9 w-full rounded-md border border-[#eaecf0] bg-[#f9fafb] pr-3 pl-9 text-sm outline-none placeholder:text-[#98a2b3] focus:border-[#175cd3] focus:ring-2 focus:ring-[#175cd3]/15"
+                            placeholder="Search employees, shifts, or field teams"
+                            value={searchTerm}
+                            onChange={(event) => setSearchTerm(event.target.value)}
+                        />
+                    </label>
+                    <div className="ml-auto flex items-center gap-2">
+                        <WorkspaceNotifications />
+                        <WorkspaceHelpButton />
+                        <div className="flex size-8 items-center justify-center rounded-full bg-[#d1fadf] text-xs font-semibold text-[#067647]">
+                            {auth.user.name.slice(0, 2).toUpperCase()}
+                        </div>
+                    </div>
+                </header>
                 <div className="lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
                     <WorkspaceSidebar />
                     <main className="min-w-0 p-4 sm:p-6 lg:p-8">
@@ -439,33 +462,36 @@ export default function HrWorkforce({
                                 </p>
                             </div>
                             <div className="flex flex-wrap gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowShiftModal(true)}
-                                    className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] bg-white px-3 text-sm font-medium text-[#344054] hover:bg-[#f9fafb]"
-                                >
-                                    <CalendarClock className="size-4" />
-                                    Shift scheduler
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        clearAddErrors();
-                                        setAddData('employee_code', generateEmployeeCode());
-                                        setShowAddModal(true);
-                                    }}
-                                    className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
-                                >
-                                    <Plus className="size-4" />
-                                    Add employee
-                                </button>
+                                {!isExecutiveReadOnly && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowShiftModal(true)}
+                                            className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] bg-white px-3 text-sm font-medium text-[#344054] hover:bg-[#f9fafb]"
+                                        >
+                                            <CalendarClock className="size-4" />
+                                            Shift scheduler
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAddModal(true)}
+                                            className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
+                                        >
+                                            <Plus className="size-4" />
+                                            Add employee
+                                        </button>
+                                    </>
+                                )}
                             </div>
                         </div>
 
                         {/* Workforce metric cards */}
                         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Workforce metrics">
                             {metricDefinitions.map(({ key, label, icon: Icon, tone, format, progress }) => (
-                                <article key={label} className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+                                <article
+                                    key={label}
+                                    className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]"
+                                >
                                     <div className="flex items-start justify-between gap-3">
                                         <p className="text-sm font-medium text-[#475467]">{label}</p>
                                         <span className={`flex size-9 items-center justify-center rounded-md ${tone}`}>
@@ -501,10 +527,10 @@ export default function HrWorkforce({
                                             <span className="sr-only">Search employees</span>
                                             <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-[#98a2b3]" />
                                             <input
-                                                value={searchTerm}
-                                                onChange={(e) => setSearchTerm(e.target.value)}
-                                                className="h-8 w-full rounded-md bg-[#f9fafb] pr-3 pl-8 text-xs placeholder:text-[#98a2b3] outline-none border border-[#eaecf0] focus:border-[#175cd3]"
+                                                className="h-8 w-full rounded-md border border-[#eaecf0] bg-[#f9fafb] pr-3 pl-8 text-xs outline-none placeholder:text-[#98a2b3] focus:border-[#175cd3]"
                                                 placeholder="Search employee or ID"
+                                                value={searchTerm}
+                                                onChange={(event) => setSearchTerm(event.target.value)}
                                             />
                                         </label>
                                         <div className="flex flex-wrap items-center gap-2">
@@ -512,7 +538,7 @@ export default function HrWorkforce({
                                                 value={departmentFilter}
                                                 onChange={(e) => setDepartmentFilter(e.target.value)}
                                                 aria-label="Filter by department or status"
-                                                className="h-8 rounded-md bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none border border-transparent"
+                                                className="h-8 rounded-md border border-transparent bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none"
                                             >
                                                 <option value="ALL">All staff</option>
                                                 <option value="ACTIVE">Active Staff</option>
@@ -527,7 +553,7 @@ export default function HrWorkforce({
                                                 value={assignmentFilter}
                                                 onChange={(e) => setAssignmentFilter(e.target.value)}
                                                 aria-label="Filter by zone assignment"
-                                                className="h-8 rounded-md bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none border border-transparent"
+                                                className="h-8 rounded-md border border-transparent bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none"
                                             >
                                                 <option value="ALL">All assignments</option>
                                                 <option value="ASSIGNED">Assigned</option>
@@ -537,7 +563,7 @@ export default function HrWorkforce({
                                                 value={zoneFilter}
                                                 onChange={(e) => setZoneFilter(e.target.value)}
                                                 aria-label="Filter by zone"
-                                                className="h-8 rounded-md bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none border border-transparent"
+                                                className="h-8 rounded-md border border-transparent bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none"
                                             >
                                                 <option value="ALL">All zones</option>
                                                 {zones.map((zone) => (
@@ -550,7 +576,7 @@ export default function HrWorkforce({
                                                 value={depotFilter}
                                                 onChange={(e) => setDepotFilter(e.target.value)}
                                                 aria-label="Filter by depot"
-                                                className="h-8 rounded-md bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none border border-transparent"
+                                                className="h-8 rounded-md border border-transparent bg-[#f2f4f7] px-3 text-xs font-medium text-[#475467] outline-none"
                                             >
                                                 <option value="ALL">All depots</option>
                                                 {depots.map((depot) => (
@@ -615,6 +641,7 @@ export default function HrWorkforce({
                                     )}
 
                                     <div className="hidden overflow-x-auto md:block">
+                                    <div className="max-h-[620px] overflow-auto">
                                         <table className="w-full min-w-[760px] text-left">
                                             <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
                                                 <tr>
@@ -630,14 +657,22 @@ export default function HrWorkforce({
                                                     <tr>
                                                         <td colSpan={6} className="px-5 py-16">
                                                             <EmptyState
-                                                                title="No employee records found"
-                                                                description="Try adjusting your search criteria or add a new employee."
+                                                                title={
+                                                                    employees.length === 0
+                                                                        ? 'No employee records available'
+                                                                        : 'No employees match these filters'
+                                                                }
+                                                                description={
+                                                                    employees.length === 0
+                                                                        ? 'Employee records will appear after HR data is added.'
+                                                                        : 'Change the search or status filter to view other employees.'
+                                                                }
                                                                 className="h-36"
                                                             />
                                                         </td>
                                                     </tr>
                                                 ) : (
-                                                    sortedEmployees.map((employee) => (
+                                                    filteredEmployees.slice((employeesPage - 1) * 20, employeesPage * 20).map((employee) => (
                                                         <tr key={employee.id} className="text-xs text-[#475467] hover:bg-[#f9fafb]">
                                                             <td className="px-5 py-4">
                                                                 <div className="flex items-center gap-3">
@@ -660,7 +695,9 @@ export default function HrWorkforce({
                                                                 </div>
                                                             </td>
                                                             <td className="px-5 py-4">
-                                                                <p className="font-medium text-[#344054]">{employee.position || 'Unassigned position'}</p>
+                                                                <p className="font-medium text-[#344054]">
+                                                                    {employee.position || 'Unassigned position'}
+                                                                </p>
                                                                 <p className="mt-1 text-[#667085]">{employee.depot_name || 'No depot assigned'}</p>
                                                             </td>
                                                             <td className="px-5 py-4">{employee.department || 'Unassigned department'}</td>
@@ -668,7 +705,9 @@ export default function HrWorkforce({
                                                             <td className="px-5 py-4">
                                                                 <span
                                                                     className={`rounded-full px-2 py-1 text-[11px] font-medium ${
-                                                                        employee.is_active ? 'bg-[#ecfdf3] text-[#067647]' : 'bg-[#f2f4f7] text-[#667085]'
+                                                                        employee.is_active
+                                                                            ? 'bg-[#ecfdf3] text-[#067647]'
+                                                                            : 'bg-[#f2f4f7] text-[#667085]'
                                                                     }`}
                                                                 >
                                                                     {employee.is_active ? 'Active' : 'Inactive'}
@@ -683,30 +722,34 @@ export default function HrWorkforce({
                                                                     >
                                                                         <Eye className="size-3.5" /> View
                                                                     </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => openEditModal(employee)}
-                                                                        className="flex items-center gap-1 text-xs font-semibold text-[#175cd3] hover:underline"
-                                                                    >
-                                                                        <Edit3 className="size-3.5" /> Edit
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => setConfirmToggleEmployee(employee)}
-                                                                        className={`flex items-center gap-1 text-xs font-semibold hover:underline ${
-                                                                            employee.is_active ? 'text-[#b42318]' : 'text-[#067647]'
-                                                                        }`}
-                                                                    >
-                                                                        {employee.is_active ? (
-                                                                            <>
-                                                                                <UserMinus className="size-3.5" /> Deactivate
-                                                                            </>
-                                                                        ) : (
-                                                                            <>
-                                                                                <UserCheck className="size-3.5" /> Reactivate
-                                                                            </>
-                                                                        )}
-                                                                    </button>
+                                                                    {!isExecutiveReadOnly && (
+                                                                        <>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => openEditModal(employee)}
+                                                                                className="flex items-center gap-1 text-xs font-semibold text-[#175cd3] hover:underline"
+                                                                            >
+                                                                                <Edit3 className="size-3.5" /> Edit
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setConfirmToggleEmployee(employee)}
+                                                                                className={`flex items-center gap-1 text-xs font-semibold hover:underline ${
+                                                                                    employee.is_active ? 'text-[#b42318]' : 'text-[#067647]'
+                                                                                }`}
+                                                                            >
+                                                                                {employee.is_active ? (
+                                                                                    <>
+                                                                                        <UserMinus className="size-3.5" /> Deactivate
+                                                                                    </>
+                                                                                ) : (
+                                                                                    <>
+                                                                                        <UserCheck className="size-3.5" /> Reactivate
+                                                                                    </>
+                                                                                )}
+                                                                            </button>
+                                                                        </>
+                                                                    )}
                                                                 </div>
                                                             </td>
                                                         </tr>
@@ -714,6 +757,7 @@ export default function HrWorkforce({
                                                 )}
                                             </tbody>
                                         </table>
+                                        <ListPagination total={filteredEmployees.length} page={employeesPage} onPageChange={setEmployeesPage} />
                                     </div>
 
                                     <div className="grid gap-3 px-4 pb-4 md:hidden">
@@ -838,7 +882,7 @@ export default function HrWorkforce({
                                 </Panel>
 
                                 <Panel title="Regional coverage & shifts" icon={MapPinned}>
-                                    <div className="px-5 pb-5 space-y-3">
+                                    <div className="space-y-3 px-5 pb-5">
                                         <div
                                             className="relative h-36 overflow-hidden rounded-md bg-[#dbeafe] p-3"
                                             style={{
@@ -860,8 +904,11 @@ export default function HrWorkforce({
                                                     className="h-36"
                                                 />
                                             ) : (
-                                                zones.map((zone) => (
-                                                    <div key={zone.id} className="flex items-center justify-between text-xs rounded border border-[#eaecf0] p-2 bg-[#f9fafb]">
+                                                zones.slice((zonesPage - 1) * 20, zonesPage * 20).map((zone) => (
+                                                    <div
+                                                        key={zone.id}
+                                                        className="flex items-center justify-between rounded border border-[#eaecf0] bg-[#f9fafb] p-2 text-xs"
+                                                    >
                                                         <span className="font-medium text-[#344054]">{zone.name}</span>
                                                         <span className="rounded bg-[#eff4ff] px-2 py-0.5 font-semibold text-[#175cd3]">
                                                             {zone.staff_count} Officers
@@ -869,6 +916,7 @@ export default function HrWorkforce({
                                                     </div>
                                                 ))
                                             )}
+                                            {zones.length > 20 && <ListPagination total={zones.length} page={zonesPage} pageSize={20} onPageChange={setZonesPage} />}
                                         </div>
                                     </div>
                                 </Panel>
@@ -887,7 +935,7 @@ export default function HrWorkforce({
                                                     <div key={sh.id} className="rounded-md border border-[#eaecf0] bg-[#fbfcfe] p-3">
                                                         <div className="flex justify-between font-semibold text-[#101828]">
                                                             <span>{sh.employee_name}</span>
-                                                            <span className="capitalize text-[#175cd3]">{sh.shift_type}</span>
+                                                            <span className="text-[#175cd3] capitalize">{sh.shift_type}</span>
                                                         </div>
                                                         <p className="mt-1 text-[#667085]">
                                                             Date: {sh.shift_date} • {sh.zone_name || 'All Zones'}
@@ -899,7 +947,7 @@ export default function HrWorkforce({
                                     </div>
                                 </Panel>
                                 <Panel title="HR & compliance activity" icon={ShieldCheck}>
-                                    <div className="px-5 pb-5 space-y-3">
+                                    <div className="space-y-3 px-5 pb-5">
                                         <div className="flex items-center justify-between rounded-md border border-[#eaecf0] bg-[#fbfcfe] px-3 py-2 text-xs">
                                             <span className="font-medium text-[#475467]">Compliance records logged</span>
                                             <span className="rounded bg-[#eff4ff] px-2 py-0.5 font-semibold text-[#175cd3]">
@@ -1001,6 +1049,7 @@ export default function HrWorkforce({
                                     <option value="Field Operations">Field Operations</option>
                                     <option value="Inventory & Logistics">Inventory & Logistics</option>
                                     <option value="Sales & Trade">Sales & Trade</option>
+                                    <option value="Finance & Accounting">Finance & Accounting</option>
                                     <option value="Farmer Subsidies">Farmer Subsidies</option>
                                 </select>
                             </div>
@@ -1057,7 +1106,7 @@ export default function HrWorkforce({
                                     Set Employee Active immediately
                                 </label>
                             </div>
-                            <div className="flex justify-end gap-2 pt-4 sm:col-span-2 border-t border-[#eaecf0]">
+                            <div className="flex justify-end gap-2 border-t border-[#eaecf0] pt-4 sm:col-span-2">
                                 <button
                                     type="button"
                                     onClick={() => setShowAddModal(false)}
@@ -1154,7 +1203,7 @@ export default function HrWorkforce({
                                     Active Employee Status
                                 </label>
                             </div>
-                            <div className="flex justify-end gap-2 pt-4 border-t border-[#eaecf0]">
+                            <div className="flex justify-end gap-2 border-t border-[#eaecf0] pt-4">
                                 <button
                                     type="button"
                                     onClick={() => setEditingEmployee(null)}
@@ -1178,7 +1227,7 @@ export default function HrWorkforce({
             {/* Modal: Employee details */}
             {viewingEmployee && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-                    <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
+                    <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
                         <div className="flex items-center justify-between border-b border-[#eaecf0] pb-3">
                             <div>
                                 <h2 className="text-lg font-semibold text-[#101828]">Employee Profile & HR Details</h2>
@@ -1202,9 +1251,9 @@ export default function HrWorkforce({
                                     {initials(viewingEmployee.name)}
                                 </span>
                             )}
-                            <div className="flex-1 min-w-0">
+                            <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
-                                    <h3 className="text-base font-bold text-[#101828] truncate">{viewingEmployee.name}</h3>
+                                    <h3 className="truncate text-base font-bold text-[#101828]">{viewingEmployee.name}</h3>
                                     <span
                                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                                             viewingEmployee.is_active ? 'bg-[#ecfdf3] text-[#067647]' : 'bg-[#f2f4f7] text-[#667085]'
@@ -1213,18 +1262,24 @@ export default function HrWorkforce({
                                         {viewingEmployee.is_active ? 'Active' : 'Inactive'}
                                     </span>
                                 </div>
-                                <p className="text-xs text-[#667085] mt-0.5">{viewingEmployee.email}</p>
+                                <p className="mt-0.5 text-xs text-[#667085]">{viewingEmployee.email}</p>
                                 <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#475467]">
-                                    <span>Code: <strong className="font-semibold text-[#101828]">{viewingEmployee.employee_code}</strong></span>
-                                    <span>Dept: <strong className="font-semibold text-[#101828]">{viewingEmployee.department || 'Unassigned'}</strong></span>
-                                    <span>Role: <strong className="font-semibold text-[#101828]">{viewingEmployee.position || 'Staff'}</strong></span>
+                                    <span>
+                                        Code: <strong className="font-semibold text-[#101828]">{viewingEmployee.employee_code}</strong>
+                                    </span>
+                                    <span>
+                                        Dept: <strong className="font-semibold text-[#101828]">{viewingEmployee.department || 'Unassigned'}</strong>
+                                    </span>
+                                    <span>
+                                        Role: <strong className="font-semibold text-[#101828]">{viewingEmployee.position || 'Staff'}</strong>
+                                    </span>
                                 </div>
                             </div>
                         </div>
 
                         {/* Personal & HR Information */}
                         <div className="mt-5">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#667085] mb-2">Personal & HR Information</h4>
+                            <h4 className="mb-2 text-xs font-semibold tracking-wider text-[#667085] uppercase">Personal & HR Information</h4>
                             <dl className="grid gap-2 text-xs sm:grid-cols-2">
                                 {(
                                     [
@@ -1235,12 +1290,15 @@ export default function HrWorkforce({
                                         ['Assigned Zone', viewingEmployee.zone_name || 'No zone assigned'],
                                         ['Assigned Depot', viewingEmployee.depot_name || 'No depot assigned'],
                                         ['Employment status', viewingEmployee.is_active ? 'Active' : 'Inactive'],
-                                        ['Joined / Registered', viewingEmployee.created_at ? new Date(viewingEmployee.created_at).toLocaleDateString() : '—'],
+                                        [
+                                            'Joined / Registered',
+                                            viewingEmployee.created_at ? new Date(viewingEmployee.created_at).toLocaleDateString() : '—',
+                                        ],
                                     ] as Array<[string, string]>
                                 ).map(([label, value]) => (
                                     <div key={label} className="rounded-md border border-[#eaecf0] bg-[#fbfcfe] p-2.5">
                                         <dt className="text-[10px] font-semibold tracking-wider text-[#98a2b3] uppercase">{label}</dt>
-                                        <dd className="mt-0.5 font-medium text-[#344054] truncate">{value}</dd>
+                                        <dd className="mt-0.5 truncate font-medium text-[#344054]">{value}</dd>
                                     </div>
                                 ))}
                             </dl>
@@ -1248,8 +1306,8 @@ export default function HrWorkforce({
 
                         {/* Attendance Summary */}
                         <div className="mt-5">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#667085] mb-2">Attendance Summary</h4>
-                            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
+                            <h4 className="mb-2 text-xs font-semibold tracking-wider text-[#667085] uppercase">Attendance Summary</h4>
+                            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                                 <div className="rounded-md border border-[#abefc6] bg-[#ecfdf3] p-3 text-center">
                                     <p className="text-[10px] font-semibold text-[#067647] uppercase">Present</p>
                                     <p className="mt-1 text-xl font-bold text-[#067647]">{viewingEmployee.attendance_summary?.present ?? 0}</p>
@@ -1271,24 +1329,31 @@ export default function HrWorkforce({
 
                         {/* Assigned Shift */}
                         <div className="mt-5">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#667085] mb-2">Assigned Shift Schedule</h4>
+                            <h4 className="mb-2 text-xs font-semibold tracking-wider text-[#667085] uppercase">Assigned Shift Schedule</h4>
                             {viewingEmployee.assigned_shift ? (
                                 <div className="rounded-md border border-[#eaecf0] bg-[#fbfcfe] p-3 text-xs">
                                     <div className="flex items-center justify-between font-semibold text-[#101828]">
-                                        <span className="capitalize text-[#175cd3] flex items-center gap-1.5">
+                                        <span className="flex items-center gap-1.5 text-[#175cd3] capitalize">
                                             <CalendarClock className="size-4" />
                                             {viewingEmployee.assigned_shift.shift_type.replace(/_/g, ' ')}
                                         </span>
-                                        <span className="rounded-full bg-[#eff4ff] px-2 py-0.5 text-[10px] text-[#175cd3] uppercase font-bold">
+                                        <span className="rounded-full bg-[#eff4ff] px-2 py-0.5 text-[10px] font-bold text-[#175cd3] uppercase">
                                             {viewingEmployee.assigned_shift.status}
                                         </span>
                                     </div>
                                     <div className="mt-2 grid grid-cols-2 gap-2 text-[#475467]">
-                                        <p>Date: <strong className="font-medium text-[#101828]">{viewingEmployee.assigned_shift.shift_date}</strong></p>
-                                        <p>Zone: <strong className="font-medium text-[#101828]">{viewingEmployee.assigned_shift.zone_name || 'All Zones'}</strong></p>
+                                        <p>
+                                            Date: <strong className="font-medium text-[#101828]">{viewingEmployee.assigned_shift.shift_date}</strong>
+                                        </p>
+                                        <p>
+                                            Zone:{' '}
+                                            <strong className="font-medium text-[#101828]">
+                                                {viewingEmployee.assigned_shift.zone_name || 'All Zones'}
+                                            </strong>
+                                        </p>
                                     </div>
                                     {viewingEmployee.assigned_shift.notes && (
-                                        <p className="mt-2 text-[11px] text-[#667085] border-t border-[#eaecf0] pt-1.5">
+                                        <p className="mt-2 border-t border-[#eaecf0] pt-1.5 text-[11px] text-[#667085]">
                                             Notes: {viewingEmployee.assigned_shift.notes}
                                         </p>
                                     )}
@@ -1302,7 +1367,7 @@ export default function HrWorkforce({
 
                         {/* Leave Information */}
                         <div className="mt-5">
-                            <h4 className="text-xs font-semibold uppercase tracking-wider text-[#667085] mb-2">Leave Information & Requests</h4>
+                            <h4 className="mb-2 text-xs font-semibold tracking-wider text-[#667085] uppercase">Leave Information & Requests</h4>
                             {!viewingEmployee.leave_requests || viewingEmployee.leave_requests.length === 0 ? (
                                 <div className="rounded-md border border-dashed border-[#d0d5dd] bg-[#fbfcfe] p-3 text-center text-xs text-[#667085]">
                                     No leave records logged for this employee.
@@ -1312,7 +1377,7 @@ export default function HrWorkforce({
                                     {viewingEmployee.leave_requests.map((leave) => (
                                         <div key={leave.id} className="rounded-md border border-[#eaecf0] bg-[#fbfcfe] p-3 text-xs">
                                             <div className="flex items-center justify-between font-semibold">
-                                                <span className="capitalize text-[#101828]">{leave.leave_type.replace(/_/g, ' ')}</span>
+                                                <span className="text-[#101828] capitalize">{leave.leave_type.replace(/_/g, ' ')}</span>
                                                 <span
                                                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                                                         leave.status === 'approved'
@@ -1328,7 +1393,7 @@ export default function HrWorkforce({
                                             <p className="mt-1 text-[#667085]">
                                                 Duration: {leave.start_date} to {leave.end_date}
                                             </p>
-                                            <p className="mt-1 text-[#475467] italic font-medium">"{leave.reason}"</p>
+                                            <p className="mt-1 font-medium text-[#475467] italic">"{leave.reason}"</p>
                                         </div>
                                     ))}
                                 </div>
@@ -1356,11 +1421,7 @@ export default function HrWorkforce({
                             <h2 className="text-lg font-semibold text-[#101828]">
                                 {confirmToggleEmployee.is_active ? 'Deactivate employee' : 'Reactivate employee'}
                             </h2>
-                            <button
-                                type="button"
-                                onClick={() => setConfirmToggleEmployee(null)}
-                                className="text-[#667085] hover:text-[#101828]"
-                            >
+                            <button type="button" onClick={() => setConfirmToggleEmployee(null)} className="text-[#667085] hover:text-[#101828]">
                                 <X className="size-5" />
                             </button>
                         </div>
@@ -1467,7 +1528,7 @@ export default function HrWorkforce({
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 />
                             </div>
-                            <div className="flex justify-end gap-2 pt-4 border-t border-[#eaecf0]">
+                            <div className="flex justify-end gap-2 border-t border-[#eaecf0] pt-4">
                                 <button
                                     type="button"
                                     onClick={() => setShowShiftModal(false)}

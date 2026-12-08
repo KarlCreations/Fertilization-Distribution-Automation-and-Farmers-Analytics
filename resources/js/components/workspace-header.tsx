@@ -9,18 +9,18 @@ import {
     CircleHelp,
     Leaf,
     Menu,
+    MapPinned,
     Moon,
     Search,
-    Settings,
     ShieldCheck,
     Sun,
     UserRound,
-    UsersRound,
     X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAppearance } from '@/hooks/use-appearance';
+import { workspaceLinks, WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
 import { type SharedData } from '@/types';
 
 const hrNavigationShortcuts = [
@@ -76,7 +76,10 @@ export default function WorkspaceHeader() {
         read: readIds.includes(n.id),
     }));
 
-    const unreadCount = notifications.filter((n) => !n.read).length;
+    const persistedNotifications = auth.user.role === 'farmer' ? workspaceNotifications?.items ?? [] : [];
+    const unreadCount = auth.user.role === 'farmer'
+        ? workspaceNotifications?.unreadCount ?? 0
+        : notifications.filter((n) => !n.read).length;
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -153,6 +156,21 @@ export default function WorkspaceHeader() {
               .slice(0, 5)
         : [];
 
+        if (auth.user.role === 'farmer') {
+            router.post(route('notifications.read-all'), {}, { preserveScroll: true });
+            return;
+        }
+        setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    };
+
+    const toggleNotif = (id: number) => {
+        if (auth.user.role === 'farmer') {
+            router.post(route('notifications.read', { event: id }), {}, { preserveScroll: true });
+            return;
+        }
+        setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    };
+
     const initials = auth.user.name
         ? auth.user.name
               .split(' ')
@@ -161,6 +179,23 @@ export default function WorkspaceHeader() {
               .toUpperCase()
               .slice(0, 2)
         : 'HR';
+
+    const profileRoute = ['executive', 'admin', 'operations_director'].includes(String(auth.user.role))
+        ? 'system-settings'
+        : ['hr', 'hr_employee'].includes(String(auth.user.role))
+          ? 'hr-profile'
+          : 'employee-settings.profile';
+
+    const roleNavigation = workspaceLinks
+        .filter(({ roles }) => roles.includes(String(auth.user.role)))
+        .map(({ label, routeName, icon }) => ({ label, routeName, icon, searchText: label }));
+    const navigationShortcuts = [
+        ...roleNavigation,
+        { label: 'My profile', routeName: profileRoute, icon: UserRound, searchText: 'profile account personal settings' },
+    ];
+    const filteredNavigation = navigationShortcuts.filter((item) =>
+        `${item.label} ${item.searchText}`.toLowerCase().includes(searchQuery.toLowerCase()),
+    );
 
     const { appearance, updateAppearance } = useAppearance();
     const isDark =
@@ -176,23 +211,17 @@ export default function WorkspaceHeader() {
     };
 
     return (
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[#eaecf0] bg-white px-4 shadow-sm sm:px-6 dark:border-gray-800 dark:bg-gray-900">
-            {/* Mobile menu toggle */}
-            <button
-                type="button"
-                aria-label="Open navigation"
-                onClick={toggleMobileDrawer}
-                className="flex size-9 items-center justify-center rounded-md border border-[#d0d5dd] text-[#475467] hover:bg-[#f9fafb] lg:hidden dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-            >
-                <Menu className="size-4" />
-            </button>
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-[#eaecf0] bg-white dark:bg-gray-900 dark:border-gray-800 px-4 sm:px-6 shadow-sm">
+            <WorkspaceMobileNavigation />
 
             {/* Brand Logo */}
-            <div className="flex min-w-0 items-center gap-2">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-[#0b6b4f] text-white">
-                    <Leaf className="size-4" />
-                </span>
-                <span className="truncate text-sm font-semibold text-[#101828] sm:text-base dark:text-white">{systemName}</span>
+            <div className="flex items-center gap-2">
+                <img
+                    src="/images/davao-sugar-logo.jpg"
+                    alt="Davao Sugar Central Co. logo"
+                    className="size-8 rounded-full object-cover ring-1 ring-[#0b6b4f]/20"
+                />
+                <span className="font-semibold text-sm sm:text-base text-[#101828] dark:text-white">{systemName}</span>
             </div>
 
             {/* Global Search Bar with Live Results Dropdown */}
@@ -343,21 +372,24 @@ export default function WorkspaceHeader() {
                                 )}
                             </div>
 
-                            <div className="max-h-80 divide-y divide-[#f2f4f7] overflow-y-auto dark:divide-gray-800">
-                                {notifications.length === 0 ? (
-                                    <div className="p-6 text-center text-xs text-[#667085] dark:text-gray-400">
-                                        You&apos;re all caught up — no active notifications for your enabled alert preferences.
-                                    </div>
-                                ) : (
-                                    notifications.map((n) => (
-                                        <button
-                                            key={n.id}
-                                            type="button"
-                                            onClick={() => handleNotificationClick(n.id, n.href)}
-                                            className={`flex w-full cursor-pointer items-start gap-3 p-3 text-left text-xs transition-colors ${
-                                                n.read
-                                                    ? 'bg-white hover:bg-[#f9fafb] dark:bg-gray-900 dark:hover:bg-gray-800/60'
-                                                    : 'bg-[#eff4ff]/40 hover:bg-[#eff4ff]/70 dark:bg-gray-800/80 dark:hover:bg-gray-800'
+                            <div className="max-h-80 overflow-y-auto divide-y divide-[#f2f4f7] dark:divide-gray-800">
+                                {(auth.user.role === 'farmer' ? persistedNotifications.map((item) => ({ id: item.id, title: item.title, description: item.description, time: new Date(item.createdAt).toLocaleString(), read: item.isRead, type: item.type === 'farmer' ? 'warning' as const : 'info' as const })) : notifications).map((n) => (
+                                    <div
+                                        key={n.id}
+                                        onClick={() => toggleNotif(n.id)}
+                                        className={`flex items-start gap-3 p-3 text-xs transition-colors cursor-pointer ${
+                                            n.read
+                                                ? 'bg-white dark:bg-gray-900 hover:bg-[#f9fafb] dark:hover:bg-gray-800/60'
+                                                : 'bg-[#eff4ff]/40 dark:bg-gray-800/80 hover:bg-[#eff4ff]/70 dark:hover:bg-gray-800'
+                                        }`}
+                                    >
+                                        <span
+                                            className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${
+                                                n.type === 'success'
+                                                    ? 'bg-[#ecfdf3] dark:bg-emerald-950/80 text-[#067647] dark:text-emerald-400'
+                                                    : n.type === 'warning'
+                                                    ? 'bg-[#fffaeb] dark:bg-amber-950/80 text-[#b54708] dark:text-amber-400'
+                                                    : 'bg-[#eff4ff] dark:bg-blue-950/80 text-[#175cd3] dark:text-blue-400'
                                             }`}
                                         >
                                             <span
@@ -459,8 +491,8 @@ export default function WorkspaceHeader() {
 
                 {/* User Avatar */}
                 <Link
-                    href={isHrRole ? route('hr-profile') : route('employee-settings')}
-                    className="flex items-center gap-2 rounded-full p-0.5 transition-all hover:ring-2 hover:ring-[#175cd3]/30"
+                    href={route(profileRoute)}
+                    className="flex items-center gap-2 rounded-full p-0.5 hover:ring-2 hover:ring-[#175cd3]/30 transition-all"
                     title="View My Profile"
                 >
                     {auth.user.avatar ? (
@@ -470,6 +502,9 @@ export default function WorkspaceHeader() {
                             {initials}
                         </div>
                     )}
+                    <span className="hidden max-w-32 truncate text-sm font-medium text-[#344054] dark:text-gray-200 sm:block">
+                        {auth.user.name}
+                    </span>
                 </Link>
             </div>
         </header>

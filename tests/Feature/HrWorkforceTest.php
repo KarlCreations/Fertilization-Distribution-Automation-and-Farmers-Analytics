@@ -123,7 +123,7 @@ test('hr employees see workforce metrics computed from real database data', func
 
     $zoneId = DB::table('erp_zones')->insertGetId([
         'region_id' => $regionId,
-        'zone_no' => 1,
+        'zone_number' => 1,
         'name' => 'Test Zone',
     ]);
 

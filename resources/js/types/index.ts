@@ -48,6 +48,22 @@ export interface SharedData {
     quote: { message: string; author: string };
     auth: Auth;
     hrWorkspace?: HrWorkspaceData | null;
+    notifications: {
+        unreadCount: number;
+        items: {
+            id: number;
+            title: string;
+            description: string;
+            href: string;
+            createdAt: string;
+            isRead: boolean;
+            type?: string;
+        }[];
+    };
+    flash: {
+        success?: string;
+        error?: string;
+    };
     [key: string]: unknown;
 }
 
@@ -59,5 +75,8 @@ export interface User {
     email_verified_at: string | null;
     created_at: string;
     updated_at: string;
+    preferences?: {
+        default_dashboard?: string;
+    } | null;
     [key: string]: unknown; // This allows for additional properties...
 }

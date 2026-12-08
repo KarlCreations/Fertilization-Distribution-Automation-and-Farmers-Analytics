@@ -2,11 +2,13 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\WorkspaceNotificationFeed;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -40,14 +42,20 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         [$message, $author] = str(Inspiring::quotes()->random())->explode('-');
+        $user = $request->user();
+        $employeeRequests = $user?->id
+            ? DB::table('erp_leave_requests')->join('erp_employees', 'erp_employees.id', '=', 'erp_leave_requests.employee_id')->where('erp_employees.user_id', $user->id)->latest('erp_leave_requests.created_at')->limit(8)->get(['erp_leave_requests.id', 'erp_leave_requests.leave_type as request_type', 'erp_leave_requests.start_date', 'erp_leave_requests.end_date', 'erp_leave_requests.reason', 'erp_leave_requests.status'])
+            : collect();
 
         return array_merge(parent::share($request), [
             ...parent::share($request),
             'name' => config('app.name'),
             'quote' => ['message' => trim($message), 'author' => trim($author)],
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user === null ? null : [...$user->toArray(), 'avatar' => $user->avatar],
             ],
+            'employeeRequests' => $employeeRequests,
+            'notifications' => fn (): array => app(WorkspaceNotificationFeed::class)->forUser($request->user()),
             'flash' => [
                 'success' => $request->session()->get('success'),
                 'error' => $request->session()->get('error'),
