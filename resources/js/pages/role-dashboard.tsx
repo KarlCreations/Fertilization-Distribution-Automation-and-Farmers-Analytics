@@ -34,7 +34,7 @@ import { type SharedData } from '@/types';
 type Role = 'inventory' | 'sales' | 'finance' | 'hr' | 'subsidy' | 'field_operations';
 
 type DashboardData = {
-    newRegisteredFarmers?: Array<{ id: number; full_name: string; phone: string | null; created_at: string; zone_name: string | null }>;
+    newRegisteredFarmers?: Array<{ id: number; full_name: string; phone: string | null; created_at: string; zone_name: string | null; profile_complete: boolean; missing_fields: string[] }>;
     customMetrics?: Array<{ label: string; value: number; suffix: string }>;
     alerts?: Array<{ title: string; detail: string; tone: 'critical' | 'warning' }>;
     monthlyDemand?: Array<{ name: string; demandQuantity: number; onHandQuantity: number; status: string }>;
@@ -761,12 +761,12 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                 <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                                     <div>
                                         <h2 className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white"><UserCheck className="size-4 text-[#175cd3]" /> New farmer registrations</h2>
-                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Farmers waiting for profile and identity validation.</p>
+                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Review profiles and alert farmers who still have missing information.</p>
                                     </div>
-                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{dashboardData.newRegisteredFarmers.length} pending</span>
+                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{dashboardData.newRegisteredFarmers.filter((farmer) => !farmer.profile_complete).length} incomplete</span>
                                 </div>
                                 <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                                    {dashboardData.newRegisteredFarmers.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2 xl:col-span-3">No new farmer registrations require review.</p> : dashboardData.newRegisteredFarmers.map((farmer) => <div key={farmer.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 dark:border-gray-800 dark:bg-gray-800/60"><p className="text-sm font-semibold text-[#101828] dark:text-white">{farmer.full_name}</p><p className="mt-1 text-xs text-[#667085] dark:text-gray-400">{farmer.phone || 'No phone provided'} · {farmer.zone_name || 'No zone assigned'}</p><p className="mt-2 text-[11px] text-[#98a2b3] dark:text-gray-500">Registered {new Date(farmer.created_at).toLocaleDateString()}</p></div>)}
+                                    {dashboardData.newRegisteredFarmers.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2 xl:col-span-3">No new farmer registrations require review.</p> : dashboardData.newRegisteredFarmers.map((farmer) => <div key={farmer.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 dark:border-gray-800 dark:bg-gray-800/60"><div className="flex items-start justify-between gap-2"><p className="text-sm font-semibold text-[#101828] dark:text-white">{farmer.full_name}</p><span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${farmer.profile_complete ? 'bg-[#ecfdf3] text-[#067647]' : 'bg-[#fff1f0] text-[#b42318]'}`}>{farmer.profile_complete ? 'Profile complete' : 'Profile incomplete'}</span></div><p className="mt-1 text-xs text-[#667085] dark:text-gray-400">{farmer.phone || 'No phone provided'} · {farmer.zone_name || 'No zone assigned'}</p>{!farmer.profile_complete && <><p className="mt-2 text-[11px] text-[#b42318]">Missing: {farmer.missing_fields.join(', ')}</p><Link as="button" method="post" href={route('farmers.profile-reminder', { farmer: farmer.id })} className="mt-3 inline-flex rounded-md border border-[#fecdca] bg-white px-3 py-1.5 text-xs font-semibold text-[#b42318] hover:bg-[#fff5f4]">Alert farmer to complete profile</Link></>}<p className="mt-2 text-[11px] text-[#98a2b3] dark:text-gray-500">Registered {new Date(farmer.created_at).toLocaleDateString()}</p></div>)}
                                 </div>
                             </section>
                         )}

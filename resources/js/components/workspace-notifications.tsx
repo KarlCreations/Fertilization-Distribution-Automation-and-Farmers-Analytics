@@ -11,6 +11,7 @@ type NotificationItem = {
     href: string;
     createdAt: string;
     isRead: boolean;
+    type?: string;
 };
 
 export default function WorkspaceNotifications() {

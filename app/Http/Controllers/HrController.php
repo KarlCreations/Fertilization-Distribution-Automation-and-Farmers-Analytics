@@ -100,6 +100,7 @@ class HrController extends Controller
 
         // Field operations by zone
         $fieldOperations = DB::table('erp_zones')
+            ->where('erp_zones.zone_group', 'Davao del Sur Municipality')
             ->leftJoin('erp_employees', 'erp_employees.zone_id', '=', 'erp_zones.id')
             ->select('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_group', DB::raw('count(erp_employees.id) as staff_count'))
             ->groupBy('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_group')
@@ -120,7 +121,7 @@ class HrController extends Controller
                 'erp_zones.name as zone_name',
             ]);
 
-        $zones = DB::table('erp_zones')->get(['id', 'name', 'zone_number']);
+        $zones = DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->get(['id', 'name', 'zone_number']);
         $depots = DB::table('erp_depots')->get(['id', 'name', 'code']);
 
         return Inertia::render('role-dashboard', [
@@ -227,6 +228,7 @@ class HrController extends Controller
         });
 
         $zones = DB::table('erp_zones')
+            ->where('erp_zones.zone_group', 'Davao del Sur Municipality')
             ->leftJoin('erp_employees', 'erp_employees.zone_id', '=', 'erp_zones.id')
             ->select('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_number', 'erp_zones.zone_group', DB::raw('count(erp_employees.id) as staff_count'))
             ->groupBy('erp_zones.id', 'erp_zones.name', 'erp_zones.zone_number', 'erp_zones.zone_group')
