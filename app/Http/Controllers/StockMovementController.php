@@ -60,12 +60,24 @@ class StockMovementController extends Controller
                 throw ValidationException::withMessages(['quantity' => 'The transfer would exceed the destination stock capacity.']);
             }
 
+<<<<<<< HEAD
+            $unit = (string) DB::table('erp_commodities')->where('id', $source->commodity_id)->value('unit');
+=======
             $depotQuantity = (float) DB::table('erp_stock_levels')
                 ->where('depot_id', $destination->id)
                 ->sum('on_hand_quantity');
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
 
-            if ($destination->capacity_mt !== null && $depotQuantity + $quantity > (float) $destination->capacity_mt) {
-                throw ValidationException::withMessages(['quantity' => 'The transfer would exceed the destination depot capacity.']);
+            if ($destination->capacity_mt !== null && strtoupper(trim($unit)) === 'MT') {
+                $depotQuantity = (float) DB::table('erp_stock_levels')
+                    ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                    ->where('erp_stock_levels.depot_id', $destination->id)
+                    ->whereRaw('UPPER(erp_commodities.unit) = ?', ['MT'])
+                    ->sum('erp_stock_levels.on_hand_qty');
+
+                if ($depotQuantity + $quantity > (float) $destination->capacity_mt) {
+                    throw ValidationException::withMessages(['quantity' => 'The transfer would exceed the destination depot capacity.']);
+                }
             }
 
             $now = now();

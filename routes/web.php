@@ -865,9 +865,16 @@ Route::middleware(['auth'])->group(function () {
 
         return Inertia::render('inventory-warehouses', [
             'inventoryMetrics' => [
+<<<<<<< HEAD
+                'stockOnHand' => DB::table('erp_stock_levels')
+                    ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                    ->where('erp_commodities.unit', 'MT')
+                    ->sum('erp_stock_levels.on_hand_qty'),
+=======
                 'stockOnHand' => DB::table('erp_stock_levels')->sum('on_hand_quantity'),
                 'incomingStock' => $incomingStock,
                 'outgoingStock' => $outgoingStock,
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                 'reorderAlerts' => DB::table('erp_stock_levels')->where('status', 'reorder_due')->count(),
                 'batchCount' => DB::table('erp_stock_batches')->count(),
                 'depotCount' => DB::table('erp_depots')->count(),
@@ -886,12 +893,24 @@ Route::middleware(['auth'])->group(function () {
                     'erp_stock_levels.commodity_id',
                     'erp_commodities.sku',
                     'erp_commodities.name as commodity_name',
+                    'erp_commodities.category',
+                    'erp_commodities.unit',
                     'erp_depots.name as depot_name',
+<<<<<<< HEAD
+                    'erp_stock_batches.lot_no',
+                    'erp_stock_batches.supplier_name',
+                    'erp_stock_batches.received_at',
+                    'erp_stock_batches.expires_on',
+                    'erp_stock_levels.on_hand_qty',
+                    'erp_stock_levels.capacity_qty',
+                    'erp_stock_levels.reorder_point',
+=======
                     'erp_stock_batches.lot_number',
                     'erp_stock_levels.on_hand_quantity',
                     'erp_stock_levels.capacity_quantity',
                     'erp_stock_levels.reorder_threshold',
                     'erp_stock_levels.out_of_stock_threshold',
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                     'erp_stock_levels.runway_days',
                     'erp_stock_levels.status',
                 ]),
@@ -899,9 +918,17 @@ Route::middleware(['auth'])->group(function () {
             'zoneBoundaries' => DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->orderBy('zone_number')->get(['id', 'name']),
             'depotUtilization' => DB::table('erp_depots')
                 ->leftJoin('erp_stock_levels', 'erp_stock_levels.depot_id', '=', 'erp_depots.id')
+                ->leftJoin('erp_commodities', function ($join): void {
+                    $join->on('erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                        ->where('erp_commodities.unit', '=', 'MT');
+                })
                 ->groupBy('erp_depots.id', 'erp_depots.name', 'erp_depots.capacity_mt')
                 ->orderBy('erp_depots.name')
+<<<<<<< HEAD
+                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(CASE WHEN erp_commodities.id IS NOT NULL THEN erp_stock_levels.on_hand_qty ELSE 0 END), 0) as on_hand_qty')
+=======
                 ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(erp_stock_levels.on_hand_quantity), 0) as on_hand_quantity')
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                 ->get()
                 ->map(fn (object $depot): array => [
                     'id' => (int) $depot->id,
@@ -913,7 +940,11 @@ Route::middleware(['auth'])->group(function () {
             'recentInventoryEvents' => DB::table('erp_audit_events')
                 ->leftJoin('users', 'users.id', '=', 'erp_audit_events.user_id')
                 ->where('erp_audit_events.module', 'inventory')
+<<<<<<< HEAD
+                ->whereIn('erp_audit_events.action', ['received', 'transferred', 'reconciled'])
+=======
                 ->whereIn('erp_audit_events.action', ['received', 'outgoing_recorded', 'transferred', 'reconciled'])
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
                 ->latest('erp_audit_events.id')
                 ->limit(8)
                 ->get([
@@ -943,6 +974,10 @@ Route::middleware(['auth'])->group(function () {
                     'erp_audit_events.target_id',
                     'users.name as user_name',
                 ]),
+<<<<<<< HEAD
+            'commodities' => DB::table('erp_commodities')->orderBy('name')->get(['id', 'name', 'sku', 'category', 'unit']),
+            'batches' => DB::table('erp_stock_batches')->orderByDesc('id')->get(['id', 'lot_no', 'commodity_id']),
+=======
             'commodities' => DB::table('erp_commodities')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']),
             'commodityRecords' => DB::table('erp_commodities')
                 ->orderBy('name')
@@ -953,6 +988,7 @@ Route::middleware(['auth'])->group(function () {
                 ])
                 ->all(),
             'batches' => DB::table('erp_stock_batches')->orderByDesc('id')->get(['id', 'lot_number', 'commodity_id']),
+>>>>>>> 7ce8b7be770f21a8fc7a92e67b16fc985b5dcd35
         ]);
     })->middleware('role:executive,manager,admin,operations_director,inventory,inventory_staff,subsidy,subsidy_staff,field_operations,field_operations_staff,sales,sales_staff')->name('inventory-warehouses');
 
