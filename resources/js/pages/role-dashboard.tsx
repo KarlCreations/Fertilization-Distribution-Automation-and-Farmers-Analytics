@@ -281,6 +281,9 @@ interface FinanceSnapshot {
         allocatedMt: number;
         disbursedMt: number;
         remainingMt: number;
+        recordedSalesTotal: number;
+        outstandingReceivables: number;
+        outstandingSalesCount: number;
     };
     quotaLedger: {
         id: number;
@@ -405,7 +408,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 <p className="mb-2 text-xs font-medium text-[#667085]">Operations / Finance</p>
                                 <h1 className="text-2xl font-semibold sm:text-3xl">Finance operations dashboard</h1>
                                 <p className="mt-2 max-w-2xl text-sm text-[#667085]">
-                                    Live trade contract and fertilizer quota figures sourced from ERP records.
+                                    Contract, sales, cash exposure, and quota figures from all recorded ERP periods.
                                 </p>
                             </div>
                             <div className="flex gap-2">
@@ -429,9 +432,36 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 </Link>
                             </div>
                         </div>
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Finance metrics">
+                        <section
+                            className="mb-6 grid gap-4 rounded-lg border border-[#fedf89] bg-[#fffaeb] p-5 text-sm text-[#7a2e0e] sm:grid-cols-3"
+                            aria-label="Financial reporting context"
+                        >
+                            <div>
+                                <h2 className="font-semibold">Reporting period</h2>
+                                <p className="mt-1 text-xs leading-5">
+                                    No date filter: totals include all records; tables and charts show up to the latest 200 records.
+                                </p>
+                            </div>
+                            <div>
+                                <h2 className="font-semibold">Currency</h2>
+                                <p className="mt-1 text-xs leading-5">Not specified in the records. Monetary figures are shown without a currency.</p>
+                            </div>
+                            <div>
+                                <h2 className="font-semibold">How to read contract value</h2>
+                                <p className="mt-1 text-xs leading-5">
+                                    Estimated volume × recorded price, not recognized revenue. Recorded sales are shown separately; their accounting recognition basis is not specified.
+                                </p>
+                            </div>
+                        </section>
+                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Finance metrics">
                             {[
-                                ['Recorded trade value', number(financeData.metrics.contractValue), 'currency unspecified'],
+                                ['Estimated contract value', number(financeData.metrics.contractValue), 'Contract volume × recorded price; currency unspecified'],
+                                ['Recorded sales total', number(financeData.metrics.recordedSalesTotal), 'ERP sales total; recognition basis unspecified'],
+                                [
+                                    'Outstanding sales balance',
+                                    number(financeData.metrics.outstandingReceivables),
+                                    `${number(financeData.metrics.outstandingSalesCount)} unpaid or partially paid sales`,
+                                ],
                                 ['Active contracts', String(financeData.metrics.activeContracts), 'ERP contract status'],
                                 ['Quota allocated', `${number(financeData.metrics.allocatedMt)} MT`, 'Farmer quota records'],
                                 [
@@ -455,7 +485,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 { label: 'Disbursed', values: [Number(financeData.metrics.disbursedMt)] },
                                 { label: 'Remaining', values: [Number(financeData.metrics.remainingMt)] },
                             ]} />
-                            <DashboardChart title="Trade contract value" description="Recorded value of each contract in the current dashboard view; currency unspecified." series={[{ label: 'Contract value' }]} data={filteredContracts.map((contract) => ({ label: contract.contract_ref, values: [Number(contract.contract_value)] }))} />
+                            <DashboardChart title="Estimated contract value" description="Estimated volume multiplied by recorded unit price across the displayed contracts; this is not recognized revenue and currency is unspecified." series={[{ label: 'Estimated contract value' }]} data={filteredContracts.map((contract) => ({ label: contract.contract_ref, values: [Number(contract.contract_value)] }))} />
                         </section>
                         <div className="mt-5 grid gap-5 xl:grid-cols-2">
                             <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white">
@@ -534,12 +564,14 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                             </section>
                         </div>
                         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#eaecf0] bg-white p-4">
-                            <p className="text-sm text-[#475467]">
-                                <span className="font-semibold text-[#101828]">{financeData.financeAuditEvents.length}</span> recent finance audit
-                                events available
-                            </p>
-                            <Link href={route('finance-impact')} className="text-sm font-semibold text-[#175cd3]">
-                                Review Financials and audit trail →
+                            <div>
+                                <p className="text-sm font-semibold text-[#101828]">Items to review</p>
+                                <p className="mt-1 text-xs text-[#667085]">
+                                    Expense records expose status and finance audit events are available. This overview does not provide a dedicated expense-approval or reconciliation queue.
+                                </p>
+                            </div>
+                            <Link href={route('finance-impact')} className="shrink-0 text-sm font-semibold text-[#175cd3]">
+                                Review expenses and audit trail →
                             </Link>
                         </div>
                     </main>

@@ -11,7 +11,7 @@ class FinanceDashboardData
      * Return financial measures and the most recent ERP records used by both finance pages.
      *
      * @return array{
-     *     metrics: array{contractValue: float, activeContracts: int, allocatedMt: float, disbursedMt: float, remainingMt: float, salesRevenue: float, totalExpenses: float, netPosition: float},
+     *     metrics: array{contractValue: float, activeContracts: int, allocatedMt: float, disbursedMt: float, remainingMt: float, salesRevenue: float, recordedSalesTotal: float, outstandingReceivables: float, outstandingSalesCount: int, totalExpenses: float, netPosition: float},
      *     quotaLedger: Collection,
      *     tradeContracts: Collection,
      *     financeAuditEvents: Collection, expenses: Collection
@@ -32,6 +32,13 @@ class FinanceDashboardData
         $salesRevenue = (float) DB::table('erp_sales')
             ->whereNull('deleted_at')
             ->sum('total_amount');
+        $outstandingSales = DB::table('erp_sales')
+            ->whereNull('deleted_at')
+            ->whereIn('payment_status', ['unpaid', 'partial'])
+            ->whereColumn('total_amount', '>', 'paid_amount')
+            ->selectRaw('COALESCE(SUM(total_amount - paid_amount), 0) AS outstanding_receivables')
+            ->selectRaw('COUNT(*) AS outstanding_sales_count')
+            ->first();
         $totalExpenses = (float) DB::table('erp_expenses')->sum('amount');
 
         $allocatedMt = (float) $quotaTotals->allocated_mt;
@@ -45,6 +52,9 @@ class FinanceDashboardData
                 'disbursedMt' => $disbursedMt,
                 'remainingMt' => $allocatedMt - $disbursedMt,
                 'salesRevenue' => $salesRevenue,
+                'recordedSalesTotal' => $salesRevenue,
+                'outstandingReceivables' => (float) $outstandingSales->outstanding_receivables,
+                'outstandingSalesCount' => (int) $outstandingSales->outstanding_sales_count,
                 'totalExpenses' => $totalExpenses,
                 'netPosition' => $salesRevenue - $totalExpenses,
             ],
