@@ -216,7 +216,7 @@ export default function HrWorkforce({
     shifts: Shift[];
     timelineEvents: TimelineEvent[];
 }) {
-    const { auth } = usePage<SharedData>().props;
+    const { auth, flash } = usePage<SharedData>().props;
     const isExecutiveReadOnly = auth.user.role === 'executive';
     const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
 
@@ -242,8 +242,6 @@ export default function HrWorkforce({
     const [confirmToggleEmployee, setConfirmToggleEmployee] = useState<Employee | null>(null);
 
     // Form for Add Employee
-    const generateEmployeeCode = () => `EMP-HR-${Math.floor(100 + Math.random() * 900)}`;
-
     const {
         data: addData,
         setData: setAddData,
@@ -255,9 +253,8 @@ export default function HrWorkforce({
     } = useForm({
         name: '',
         email: '',
-        employee_code: generateEmployeeCode(),
         department: 'Field Operations',
-        position: 'Field Inspection Officer',
+        position: 'Field Officer',
         zone_id: '',
         depot_id: '',
         is_active: true as boolean,
@@ -300,7 +297,6 @@ export default function HrWorkforce({
             onSuccess: () => {
                 setShowAddModal(false);
                 resetAdd();
-                setAddData('employee_code', generateEmployeeCode());
             },
         });
     };
@@ -378,6 +374,11 @@ export default function HrWorkforce({
         new Set(employees.map((emp) => emp.department).filter((dept): dept is string => Boolean(dept))),
     ).sort((a, b) => a.localeCompare(b));
     const largestDepartment = Math.max(...departmentBreakdown.map((department) => department.total), 1);
+    const largestZone = Math.max(...zones.map((zone) => zone.staff_count), 1);
+    const shiftCounts = shifts.reduce<Record<string, number>>((counts, shift) => {
+        counts[shift.shift_type] = (counts[shift.shift_type] ?? 0) + 1;
+        return counts;
+    }, {});
 
     const formatAction = (action: string) => {
         const words = action.replace(/_/g, ' ').toLowerCase();
@@ -474,7 +475,10 @@ export default function HrWorkforce({
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => setShowAddModal(true)}
+                                            onClick={() => {
+                                                clearAddErrors();
+                                                setShowAddModal(true);
+                                            }}
                                             className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
                                         >
                                             <Plus className="size-4" />
@@ -515,7 +519,40 @@ export default function HrWorkforce({
                         </section>
 
                         <div className="mt-4">
-                            <PowerBiReport title="HR workforce analytics" />
+                            <section className="grid gap-4 xl:grid-cols-2" aria-label="Workforce visualizations">
+                                <Panel title="Staffing by department" icon={UsersRound}>
+                                    <div className="space-y-4 px-5 pb-5">
+                                        {departmentBreakdown.map((department) => (
+                                            <div key={department.department ?? 'unassigned'}>
+                                                <div className="mb-1 flex justify-between gap-3 text-xs"><span className="truncate font-medium text-[#344054]">{department.department || 'Unassigned'}</span><span className="text-[#667085]">{department.active}/{department.total} active</span></div>
+                                                <div className="h-2 overflow-hidden rounded-full bg-[#f2f4f7]"><div className="h-full rounded-full bg-[#067647]" style={{ width: `${(department.active / largestDepartment) * 100}%` }} /></div>
+                                            </div>
+                                        ))}
+                                        {departmentBreakdown.length === 0 && <p className="text-sm text-[#667085]">No department data yet.</p>}
+                                    </div>
+                                </Panel>
+                                <Panel title="Staff coverage by zone" icon={MapPinned}>
+                                    <div className="space-y-3 px-5 pb-5">
+                                        {zones.slice(0, 8).map((zone) => <div key={zone.id} className="flex items-center gap-3 text-xs"><span className="w-32 truncate text-[#344054]">{zone.name}</span><div className="h-2 flex-1 rounded-full bg-[#f2f4f7]"><div className="h-2 rounded-full bg-[#175cd3]" style={{ width: `${(zone.staff_count / largestZone) * 100}%` }} /></div><span className="w-8 text-right font-semibold text-[#475467]">{zone.staff_count}</span></div>)}
+                                        {zones.length === 0 && <p className="text-sm text-[#667085]">No zone assignments yet.</p>}
+                                    </div>
+                                </Panel>
+                                <Panel title="Scheduled shifts by type" icon={CalendarClock}>
+                                    <div className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-4">
+                                        {['morning', 'afternoon', 'night', 'field_duty'].map((type) => <div key={type} className="rounded-md bg-[#f9fafb] p-3"><p className="text-[10px] font-semibold tracking-wide text-[#667085] uppercase">{type.replace('_', ' ')}</p><p className="mt-2 text-xl font-semibold text-[#101828]">{shiftCounts[type] ?? 0}</p></div>)}
+                                    </div>
+                                </Panel>
+                                <Panel title="Attendance outcomes" icon={CheckCircle2}>
+                                    <div className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-4">
+                                        {[
+                                            ['Present', employees.reduce((n, e) => n + (e.attendance_summary?.present ?? 0), 0), 'text-[#067647]'],
+                                            ['Late', employees.reduce((n, e) => n + (e.attendance_summary?.late ?? 0), 0), 'text-[#b54708]'],
+                                            ['Absent', employees.reduce((n, e) => n + (e.attendance_summary?.absent ?? 0), 0), 'text-[#b42318]'],
+                                            ['On leave', employees.reduce((n, e) => n + (e.attendance_summary?.on_leave ?? 0), 0), 'text-[#175cd3]'],
+                                        ].map(([label, count, tone]) => <div key={label} className="rounded-md bg-[#f9fafb] p-3"><p className="text-[10px] font-semibold tracking-wide text-[#667085] uppercase">{label}</p><p className={`mt-2 text-xl font-semibold ${tone}`}>{count}</p></div>)}
+                                    </div>
+                                </Panel>
+                            </section>
                         </div>
 
                         <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -640,8 +677,7 @@ export default function HrWorkforce({
                                         </div>
                                     )}
 
-                                    <div className="hidden overflow-x-auto md:block">
-                                    <div className="max-h-[620px] overflow-auto">
+                                    <div className="hidden max-h-[620px] overflow-auto md:block">
                                         <table className="w-full min-w-[760px] text-left">
                                             <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
                                                 <tr>
@@ -1028,21 +1064,14 @@ export default function HrWorkforce({
                                 {addErrors.email && <p className="mt-1 text-xs text-red-600">{addErrors.email}</p>}
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-[#344054]">Employee Code</label>
-                                <input
-                                    type="text"
-                                    required
-                                    value={addData.employee_code}
-                                    onChange={(e) => setAddData('employee_code', e.target.value)}
-                                    className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
-                                />
-                                {addErrors.employee_code && <p className="mt-1 text-xs text-red-600">{addErrors.employee_code}</p>}
-                            </div>
-                            <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Department</label>
                                 <select
                                     value={addData.department}
-                                    onChange={(e) => setAddData('department', e.target.value)}
+                                    onChange={(e) => {
+                                        const department = e.target.value;
+                                        const defaultPosition: Record<string, string> = { 'HR & Workforce': 'HR Staff', 'Field Operations': 'Field Officer', 'Inventory & Logistics': 'Inventory Staff', 'Sales & Trade': 'Sales Staff', 'Finance & Accounting': 'Finance Staff', 'Farmer Subsidies': 'Subsidy Staff' };
+                                        setAddData((current) => ({ ...current, department, position: defaultPosition[department] }));
+                                    }}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 >
                                     <option value="HR & Workforce">HR & Workforce</option>
@@ -1055,14 +1084,15 @@ export default function HrWorkforce({
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Position / Role</label>
-                                <input
-                                    type="text"
+                                <select
                                     required
                                     value={addData.position}
                                     onChange={(e) => setAddData('position', e.target.value)}
-                                    placeholder="e.g. Field Supervisor"
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
-                                />
+                                >
+                                    <option>{addData.department === 'HR & Workforce' ? 'HR Staff' : addData.department === 'Field Operations' ? 'Field Officer' : addData.department === 'Inventory & Logistics' ? 'Inventory Staff' : addData.department === 'Sales & Trade' ? 'Sales Staff' : addData.department === 'Finance & Accounting' ? 'Finance Staff' : 'Subsidy Staff'}</option>
+                                    <option>{addData.department === 'HR & Workforce' ? 'HR Supervisor' : addData.department === 'Field Operations' ? 'Field Supervisor' : addData.department === 'Inventory & Logistics' ? 'Inventory Supervisor' : addData.department === 'Sales & Trade' ? 'Sales Supervisor' : addData.department === 'Finance & Accounting' ? 'Finance Supervisor' : 'Subsidy Supervisor'}</option>
+                                </select>
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Assign Zone</label>
@@ -1143,22 +1173,28 @@ export default function HrWorkforce({
                         <form onSubmit={handleEditEmployee} className="mt-4 space-y-4">
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Department</label>
-                                <input
-                                    type="text"
+                                <select
                                     value={editData.department}
-                                    onChange={(e) => setEditData('department', e.target.value)}
+                                    onChange={(e) => {
+                                        const department = e.target.value;
+                                        const defaults: Record<string, string> = { 'HR & Workforce': 'HR Staff', 'Field Operations': 'Field Officer', 'Inventory & Logistics': 'Inventory Staff', 'Sales & Trade': 'Sales Staff', 'Finance & Accounting': 'Finance Staff', 'Farmer Subsidies': 'Subsidy Staff' };
+                                        setEditData((current) => ({ ...current, department, position: defaults[department] }));
+                                    }}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
-                                />
+                                >
+                                    {['HR & Workforce', 'Field Operations', 'Inventory & Logistics', 'Sales & Trade', 'Finance & Accounting', 'Farmer Subsidies'].map((department) => <option key={department}>{department}</option>)}
+                                </select>
                                 {editErrors.department && <p className="mt-1 text-xs text-red-600">{editErrors.department}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Position</label>
-                                <input
-                                    type="text"
+                                <select
                                     value={editData.position}
                                     onChange={(e) => setEditData('position', e.target.value)}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
-                                />
+                                >
+                                    {[editData.department === 'HR & Workforce' ? 'HR Staff' : editData.department === 'Field Operations' ? 'Field Officer' : editData.department === 'Inventory & Logistics' ? 'Inventory Staff' : editData.department === 'Sales & Trade' ? 'Sales Staff' : editData.department === 'Finance & Accounting' ? 'Finance Staff' : 'Subsidy Staff', editData.department === 'HR & Workforce' ? 'HR Supervisor' : editData.department === 'Field Operations' ? 'Field Supervisor' : editData.department === 'Inventory & Logistics' ? 'Inventory Supervisor' : editData.department === 'Sales & Trade' ? 'Sales Supervisor' : editData.department === 'Finance & Accounting' ? 'Finance Supervisor' : 'Subsidy Supervisor'].map((position) => <option key={position}>{position}</option>)}
+                                </select>
                                 {editErrors.position && <p className="mt-1 text-xs text-red-600">{editErrors.position}</p>}
                             </div>
                             <div>

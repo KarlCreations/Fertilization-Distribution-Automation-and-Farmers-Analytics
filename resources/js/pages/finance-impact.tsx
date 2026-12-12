@@ -1,5 +1,4 @@
-import { Head, usePage } from '@inertiajs/react';
-import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
+import { Head, router, useForm, usePage } from '@inertiajs/react';
 import {
     BadgeDollarSign,
     BarChart3,
@@ -10,18 +9,10 @@ import {
     FileDown,
     FileText,
     Landmark,
-    Leaf,
-    Menu,
-    Play,
-    LayoutDashboard,
-    Landmark,
-    Leaf,
-    LogOut,
     Plus,
     ReceiptText,
     Search,
     ShieldCheck,
-    Sparkles,
     WalletCards,
     CircleDollarSign,
 } from 'lucide-react';
@@ -31,9 +22,6 @@ import DashboardChart from '@/components/dashboard-chart';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import WorkspaceSidebar from '@/components/workspace-sidebar';
 import WorkspaceHeader from '@/components/workspace-header';
-import WorkspaceHelpButton from '@/components/workspace-help-button';
-import WorkspaceNotifications from '@/components/workspace-notifications';
-import { WorkspaceMobileNavigation } from '@/components/workspace-sidebar';
 import { type SharedData } from '@/types';
 
 interface QuotaRecord {
@@ -168,62 +156,8 @@ function EmptyState({ title, description, className = '' }: { title: string; des
     );
 }
 
-function Navigation({ onNavigate }: { onNavigate: () => void }) {
-    const { auth } = usePage<SharedData>().props;
-    const role = String(auth.user.role);
-    const homeRoute = role === 'finance' || role === 'finance_staff' ? 'finance-dashboard' : 'dashboard';
-    const canManageSystem = ['executive', 'admin', 'operations_director'].includes(role);
-    const settingsRoute = canManageSystem ? 'system-settings' : 'hr-settings';
-
-    return (
-        <aside className="fixed inset-y-16 left-0 z-30 w-64 border-r border-[#eaecf0] bg-white p-3 shadow-lg lg:hidden">
-            <p className="px-3 pt-3 pb-2 text-[10px] font-semibold tracking-[0.12em] text-[#98a2b3] uppercase">Workspace</p>
-            <nav className="grid gap-1" aria-label="Primary navigation">
-                <Link
-                    href={route(homeRoute)}
-                    onClick={onNavigate}
-                    className="flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <LayoutDashboard className="size-4" />
-                    My dashboard
-                </Link>
-                <Link
-                    href={route('finance-impact')}
-                    onClick={onNavigate}
-                    className="flex h-10 items-center gap-3 rounded-md bg-[#eff4ff] px-3 text-sm font-medium text-[#175cd3]"
-                >
-                    <WalletCards className="size-4" />
-                    Finance & impact
-                </Link>
-            </nav>
-            <div className="mt-7 border-t border-[#eaecf0] pt-5">
-                <Link
-                    href={route(settingsRoute)}
-                    onClick={onNavigate}
-                    className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <Settings className="size-4" />
-                    Settings
-                </Link>
-                <Link
-                    href={route('logout')}
-                    method="post"
-                    as="button"
-                    onClick={onNavigate}
-                    className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <LogOut className="size-4" />
-                    Sign out
-                </Link>
-            </div>
-        </aside>
-    );
-}
-
 export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, financeAuditEvents, expenses }: FinanceImpactProps) {
     const { auth } = usePage<SharedData>().props;
-    const systemName = import.meta.env.VITE_APP_NAME || 'Your System Name';
-    const [isMobileNavigationOpen, setIsMobileNavigationOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [zoneFilter, setZoneFilter] = useState('All zones');
     const [cycleFilter, setCycleFilter] = useState('All cycles');
@@ -347,43 +281,6 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
             <Head title="Finance & impact" />
             <div className="min-h-screen max-w-full overflow-x-auto bg-[#f6f8fb] text-[#101828]">
                 <WorkspaceHeader />
-                <header className="hidden">
-                    <WorkspaceMobileNavigation />
-                    <div className="flex items-center gap-2">
-                        <span className="flex size-8 items-center justify-center rounded-md bg-[#0b6b4f] text-white">
-                            <Leaf className="size-4" />
-                        </span>
-                        <span className="font-semibold">{systemName}</span>
-                    </div>
-                    <label className="relative mx-auto hidden max-w-md flex-1 md:block">
-                        <span className="sr-only">Search finance workspace</span>
-                        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#98a2b3]" />
-                        <input
-                            value={searchTerm}
-                            onChange={(event) => setSearchTerm(event.target.value)}
-                            className="h-9 w-full rounded-md border border-[#eaecf0] bg-[#f9fafb] pr-3 pl-9 text-sm outline-none placeholder:text-[#98a2b3] focus:border-[#175cd3] focus:ring-2 focus:ring-[#175cd3]/15"
-                            placeholder="Search ledger, settlement, or counterparty"
-                        />
-                    </label>
-                    <div className="ml-auto flex items-center gap-2">
-                        <WorkspaceNotifications />
-                        <WorkspaceHelpButton />
-                        <div className="flex size-8 items-center justify-center rounded-full bg-[#d1fadf] text-xs font-semibold text-[#067647]">
-                            {auth.user.name.slice(0, 2).toUpperCase()}
-                        </div>
-                    </div>
-                </header>
-                {isMobileNavigationOpen && (
-                    <>
-                        <button
-                            type="button"
-                            aria-label="Close navigation"
-                            onClick={() => setIsMobileNavigationOpen(false)}
-                            className="fixed inset-x-0 top-16 bottom-0 z-20 bg-[#101828]/20 lg:hidden"
-                        />
-                        <Navigation onNavigate={() => setIsMobileNavigationOpen(false)} />
-                    </>
-                )}
                 <div className="min-w-0 lg:grid lg:grid-cols-[232px_minmax(0,1fr)]">
                     <WorkspaceSidebar />
                     <main className="min-w-0 max-w-full p-3 sm:p-5 lg:p-6">
@@ -403,6 +300,16 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                 </p>
                             </div>
                             <div className="flex flex-wrap gap-2">
+                                <label className="relative min-w-56 flex-1">
+                                    <span className="sr-only">Search ledger, settlement, or counterparty</span>
+                                    <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#98a2b3]" />
+                                    <input
+                                        value={searchTerm}
+                                        onChange={(event) => setSearchTerm(event.target.value)}
+                                        className="h-9 w-full rounded-md border border-[#eaecf0] bg-white pr-3 pl-9 text-sm outline-none placeholder:text-[#98a2b3] focus:border-[#175cd3] focus:ring-2 focus:ring-[#175cd3]/15"
+                                        placeholder="Search ledger or counterparty"
+                                    />
+                                </label>
                                 <button
                                     type="button"
                                     onClick={exportAuditTrail}

@@ -7,13 +7,12 @@ import {
     CheckCircle2,
     ChevronRight,
     CircleHelp,
-    Leaf,
-    Menu,
-    MapPinned,
     Moon,
     Search,
+    Settings,
     ShieldCheck,
     Sun,
+    UsersRound,
     UserRound,
     X,
 } from 'lucide-react';
@@ -45,7 +44,7 @@ const hrNavigationShortcuts = [
 ];
 
 export default function WorkspaceHeader() {
-    const { auth, hrWorkspace } = usePage<SharedData>().props;
+    const { auth, hrWorkspace, notifications: workspaceNotifications } = usePage<SharedData>().props;
     const systemName = import.meta.env.VITE_APP_NAME || 'Fertilization & Farmers Analytics';
     const isHrRole = auth.user.role === 'hr' || auth.user.role === 'hr_employee';
 
@@ -71,15 +70,21 @@ export default function WorkspaceHeader() {
     const notifRef = useRef<HTMLDivElement>(null);
     const helpRef = useRef<HTMLDivElement>(null);
 
-    const notifications = (hrWorkspace?.notifications ?? []).map((n) => ({
-        ...n,
-        read: readIds.includes(n.id),
-    }));
-
-    const persistedNotifications = auth.user.role === 'farmer' ? workspaceNotifications?.items ?? [] : [];
-    const unreadCount = auth.user.role === 'farmer'
-        ? workspaceNotifications?.unreadCount ?? 0
-        : notifications.filter((n) => !n.read).length;
+    const notifications = isHrRole
+        ? (hrWorkspace?.notifications ?? []).map((notification) => ({
+              ...notification,
+              read: readIds.includes(notification.id),
+          }))
+        : (workspaceNotifications?.items ?? []).map((notification) => ({
+              id: notification.id,
+              title: notification.title,
+              description: notification.description,
+              href: notification.href,
+              time: new Date(notification.createdAt).toLocaleString(),
+              read: notification.isRead,
+              type: notification.type === 'farmer' ? 'warning' as const : notification.type === 'success' ? 'success' as const : 'info' as const,
+          }));
+    const unreadCount = isHrRole ? notifications.filter((notification) => !notification.read).length : workspaceNotifications?.unreadCount ?? 0;
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -118,14 +123,23 @@ export default function WorkspaceHeader() {
     };
 
     const markAllRead = () => {
-        const allIds = Array.from(new Set([...readIds, ...notifications.map((n) => n.id)]));
+        if (!isHrRole) {
+            router.post(route('notifications.read-all'), {}, { preserveScroll: true });
+
+            return;
+        }
+
+        const allIds = Array.from(new Set([...readIds, ...notifications.map((n) => String(n.id))]));
         persistReadIds(allIds);
     };
 
-    const handleNotificationClick = (id: string, href?: string) => {
-        if (!readIds.includes(id)) {
+    const handleNotificationClick = (id: number | string, href?: string) => {
+        if (!isHrRole && typeof id === 'number') {
+            router.post(route('notifications.read', { event: id }), {}, { preserveScroll: true });
+        } else if (typeof id === 'string' && !readIds.includes(id)) {
             persistReadIds([...readIds, id]);
         }
+
         setIsNotifOpen(false);
         if (href) {
             router.visit(href);
@@ -133,16 +147,6 @@ export default function WorkspaceHeader() {
     };
 
     const term = searchQuery.trim().toLowerCase();
-
-    const filteredNavigation = isHrRole
-        ? hrNavigationShortcuts.filter(
-              (item) =>
-                  !term ||
-                  item.label.toLowerCase().includes(term) ||
-                  item.keywords.toLowerCase().includes(term),
-          )
-        : [];
-
     const filteredEmployees = isHrRole
         ? (hrWorkspace?.employees ?? [])
               .filter(
@@ -155,21 +159,6 @@ export default function WorkspaceHeader() {
               )
               .slice(0, 5)
         : [];
-
-        if (auth.user.role === 'farmer') {
-            router.post(route('notifications.read-all'), {}, { preserveScroll: true });
-            return;
-        }
-        setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    };
-
-    const toggleNotif = (id: number) => {
-        if (auth.user.role === 'farmer') {
-            router.post(route('notifications.read', { event: id }), {}, { preserveScroll: true });
-            return;
-        }
-        setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    };
 
     const initials = auth.user.name
         ? auth.user.name
@@ -189,12 +178,11 @@ export default function WorkspaceHeader() {
     const roleNavigation = workspaceLinks
         .filter(({ roles }) => roles.includes(String(auth.user.role)))
         .map(({ label, routeName, icon }) => ({ label, routeName, icon, searchText: label }));
-    const navigationShortcuts = [
-        ...roleNavigation,
-        { label: 'My profile', routeName: profileRoute, icon: UserRound, searchText: 'profile account personal settings' },
-    ];
+    const navigationShortcuts = isHrRole
+        ? hrNavigationShortcuts.map(({ label, routeName, params, icon, keywords }) => ({ label, routeName, params, icon, searchText: keywords }))
+        : [...roleNavigation, { label: 'My profile', routeName: profileRoute, icon: UserRound, searchText: 'profile account personal settings' }];
     const filteredNavigation = navigationShortcuts.filter((item) =>
-        `${item.label} ${item.searchText}`.toLowerCase().includes(searchQuery.toLowerCase()),
+        `${item.label} ${item.searchText}`.toLowerCase().includes(term),
     );
 
     const { appearance, updateAppearance } = useAppearance();
@@ -204,10 +192,6 @@ export default function WorkspaceHeader() {
 
     const toggleTheme = () => {
         updateAppearance(isDark ? 'light' : 'dark');
-    };
-
-    const toggleMobileDrawer = () => {
-        window.dispatchEvent(new CustomEvent('workspace-mobile-nav-toggle'));
     };
 
     return (
@@ -372,15 +356,18 @@ export default function WorkspaceHeader() {
                                 )}
                             </div>
 
-                            <div className="max-h-80 overflow-y-auto divide-y divide-[#f2f4f7] dark:divide-gray-800">
-                                {(auth.user.role === 'farmer' ? persistedNotifications.map((item) => ({ id: item.id, title: item.title, description: item.description, time: new Date(item.createdAt).toLocaleString(), read: item.isRead, type: item.type === 'farmer' ? 'warning' as const : 'info' as const })) : notifications).map((n) => (
-                                    <div
+                            <div className="max-h-80 divide-y divide-[#f2f4f7] overflow-y-auto dark:divide-gray-800">
+                                {notifications.length === 0 ? (
+                                    <p className="p-6 text-center text-xs text-[#667085] dark:text-gray-400">You&apos;re all caught up.</p>
+                                ) : notifications.map((n) => (
+                                    <button
                                         key={n.id}
-                                        onClick={() => toggleNotif(n.id)}
-                                        className={`flex items-start gap-3 p-3 text-xs transition-colors cursor-pointer ${
+                                        type="button"
+                                        onClick={() => handleNotificationClick(n.id, n.href)}
+                                        className={`flex w-full items-start gap-3 p-3 text-left text-xs transition-colors ${
                                             n.read
-                                                ? 'bg-white dark:bg-gray-900 hover:bg-[#f9fafb] dark:hover:bg-gray-800/60'
-                                                : 'bg-[#eff4ff]/40 dark:bg-gray-800/80 hover:bg-[#eff4ff]/70 dark:hover:bg-gray-800'
+                                                ? 'bg-white hover:bg-[#f9fafb] dark:bg-gray-900 dark:hover:bg-gray-800/60'
+                                                : 'bg-[#eff4ff]/40 hover:bg-[#eff4ff]/70 dark:bg-gray-800/80 dark:hover:bg-gray-800'
                                         }`}
                                     >
                                         <span
@@ -392,39 +379,25 @@ export default function WorkspaceHeader() {
                                                     : 'bg-[#eff4ff] dark:bg-blue-950/80 text-[#175cd3] dark:text-blue-400'
                                             }`}
                                         >
-                                            <span
-                                                className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${
-                                                    n.type === 'success'
-                                                        ? 'bg-[#ecfdf3] text-[#067647] dark:bg-emerald-950/80 dark:text-emerald-400'
-                                                        : n.type === 'warning'
-                                                          ? 'bg-[#fffaeb] text-[#b54708] dark:bg-amber-950/80 dark:text-amber-400'
-                                                          : 'bg-[#eff4ff] text-[#175cd3] dark:bg-blue-950/80 dark:text-blue-400'
-                                                }`}
-                                            >
-                                                {n.type === 'success' ? (
-                                                    <CheckCircle2 className="size-3.5" />
-                                                ) : n.type === 'warning' ? (
-                                                    <Activity className="size-3.5" />
-                                                ) : (
-                                                    <ShieldCheck className="size-3.5" />
-                                                )}
+                                            {n.type === 'success' ? (
+                                                <CheckCircle2 className="size-3.5" />
+                                            ) : n.type === 'warning' ? (
+                                                <Activity className="size-3.5" />
+                                            ) : (
+                                                <ShieldCheck className="size-3.5" />
+                                            )}
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                            <span className="flex items-center justify-between gap-2">
+                                                <span className={`truncate font-semibold ${n.read ? 'text-[#344054] dark:text-gray-300' : 'text-[#101828] dark:text-white'}`}>
+                                                    {n.title}
+                                                </span>
+                                                <span className="shrink-0 text-[10px] text-[#98a2b3] dark:text-gray-400">{n.time}</span>
                                             </span>
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <p
-                                                        className={`truncate font-semibold ${
-                                                            n.read ? 'text-[#344054] dark:text-gray-300' : 'text-[#101828] dark:text-white'
-                                                        }`}
-                                                    >
-                                                        {n.title}
-                                                    </p>
-                                                    <span className="shrink-0 text-[10px] text-[#98a2b3] dark:text-gray-400">{n.time}</span>
-                                                </div>
-                                                <p className="mt-0.5 leading-4 text-[#667085] dark:text-gray-400">{n.description}</p>
-                                            </div>
-                                        </button>
-                                    ))
-                                )}
+                                            <span className="mt-0.5 block leading-4 text-[#667085] dark:text-gray-400">{n.description}</span>
+                                        </span>
+                                    </button>
+                                ))}
                             </div>
 
                             {isHrRole && (

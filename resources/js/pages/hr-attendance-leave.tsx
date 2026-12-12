@@ -26,6 +26,7 @@ type AttendanceRecord = {
     status: 'present' | 'late' | 'absent' | 'on_leave' | 'rest_day';
     clock_in: string | null;
     clock_out: string | null;
+    clock_in_photo_url?: string | null;
     notes: string | null;
     employee_name: string;
     employee_email: string;
@@ -40,6 +41,7 @@ type DailyAttendance = {
     department: string | null;
     clock_in: string | null;
     clock_out: string | null;
+    clock_in_photo_url?: string | null;
     time_in: string | null;
     time_out: string | null;
     status: 'present' | 'late' | 'absent' | 'on_leave' | 'rest_day';
@@ -886,31 +888,45 @@ export default function HrAttendanceLeave({
                                                                     )}
                                                                 </td>
                                                                 <td className="px-5 py-4">
-                                                                    {employee.has_approved_leave ? (
-                                                                        <span className="text-[11px] text-[#667085]">On Leave</span>
-                                                                    ) : !employee.clock_in ? (
-                                                                        <button
-                                                                            type="button"
-                                                                            disabled={clockingEmployeeId === employee.id}
-                                                                            onClick={() => handleQuickClock(employee.id, 'clock_in')}
-                                                                            className="flex items-center gap-1 rounded border border-[#abefc6] bg-[#ecfdf3] px-2.5 py-1.5 text-[11px] font-semibold text-[#067647] hover:bg-[#d1fadf] disabled:opacity-60"
-                                                                        >
-                                                                            <LogIn className="size-3" /> Clock In
-                                                                        </button>
-                                                                    ) : !employee.clock_out ? (
-                                                                        <button
-                                                                            type="button"
-                                                                            disabled={clockingEmployeeId === employee.id}
-                                                                            onClick={() => handleQuickClock(employee.id, 'clock_out')}
-                                                                            className="flex items-center gap-1 rounded border border-[#b2ddff] bg-[#eff4ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#175cd3] hover:bg-[#dbeafe] disabled:opacity-60"
-                                                                        >
-                                                                            <LogOut className="size-3" /> Clock Out
-                                                                        </button>
-                                                                    ) : (
-                                                                        <span className="text-[11px] font-medium text-[#067647]">
-                                                                            Done ({employee.clock_in}–{employee.clock_out})
-                                                                        </span>
-                                                                    )}
+                                                                    <div className="flex flex-col items-start gap-2">
+                                                                        {employee.has_approved_leave ? (
+                                                                            <span className="text-[11px] text-[#667085]">On Leave</span>
+                                                                        ) : !employee.clock_in ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                disabled={clockingEmployeeId === employee.id}
+                                                                                onClick={() => handleQuickClock(employee.id, 'clock_in')}
+                                                                                className="flex items-center gap-1 rounded border border-[#abefc6] bg-[#ecfdf3] px-2.5 py-1.5 text-[11px] font-semibold text-[#067647] hover:bg-[#d1fadf] disabled:opacity-60"
+                                                                            >
+                                                                                <LogIn className="size-3" /> Clock In
+                                                                            </button>
+                                                                        ) : !employee.clock_out ? (
+                                                                            <button
+                                                                                type="button"
+                                                                                disabled={clockingEmployeeId === employee.id}
+                                                                                onClick={() => handleQuickClock(employee.id, 'clock_out')}
+                                                                                className="flex items-center gap-1 rounded border border-[#b2ddff] bg-[#eff4ff] px-2.5 py-1.5 text-[11px] font-semibold text-[#175cd3] hover:bg-[#dbeafe] disabled:opacity-60"
+                                                                            >
+                                                                                <LogOut className="size-3" /> Clock Out
+                                                                            </button>
+                                                                        ) : (
+                                                                            <span className="text-[11px] font-medium text-[#067647]">
+                                                                                Done ({employee.clock_in}–{employee.clock_out})
+                                                                            </span>
+                                                                        )}
+                                                                        {employee.clock_in_photo_url ? (
+                                                                            <a
+                                                                                href={employee.clock_in_photo_url}
+                                                                                target="_blank"
+                                                                                rel="noreferrer"
+                                                                                className="inline-flex items-center rounded border border-[#b2ddff] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#175cd3] hover:bg-[#eff4ff]"
+                                                                            >
+                                                                                View photo
+                                                                            </a>
+                                                                        ) : employee.clock_in ? (
+                                                                            <span className="rounded-full bg-[#fffaeb] px-2 py-1 text-[10px] font-semibold text-[#b54708]">No photo</span>
+                                                                        ) : null}
+                                                                    </div>
                                                                 </td>
                                                             </tr>
                                                         ))
@@ -987,7 +1003,7 @@ export default function HrAttendanceLeave({
                                                                     {record.status.replace('_', ' ')}
                                                                 </span>
                                                             </td>
-                                                            <td className="px-5 py-4 text-[#475467]">{record.clock_in || '—'}</td>
+                                                            <td className="px-5 py-4 text-[#475467]">{record.clock_in || '—'}{record.clock_in_photo_url ? <a className="ml-2 text-[#175cd3] underline" href={record.clock_in_photo_url} target="_blank" rel="noreferrer">View photo</a> : record.clock_in ? <span className="ml-2 rounded-full bg-[#fffaeb] px-2 py-1 text-[10px] font-semibold text-[#b54708]">No photo</span> : null}</td>
                                                             <td className="px-5 py-4 text-[#475467]">{record.clock_out || '—'}</td>
                                                             <td className="px-5 py-4 text-[#667085]">{record.notes || '—'}</td>
                                                         </tr>

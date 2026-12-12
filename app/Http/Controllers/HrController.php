@@ -11,10 +11,9 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
@@ -26,8 +25,10 @@ class HrController extends Controller
     /**
      * Display the HR operations dashboard.
      */
-    public function dashboard(WorkspaceDashboardData $dashboardData): Response
-    {
+    public function dashboard(
+        WorkspaceDashboardData $dashboardData,
+        AutomatedAttendanceService $attendanceService,
+    ): Response {
         $totalEmployees = DB::table('erp_employees')->count();
         $activeEmployees = DB::table('erp_employees')->where('is_active', true)->count();
         $fieldAssigned = DB::table('erp_employees')
@@ -36,11 +37,29 @@ class HrController extends Controller
             ->count();
         $openActionsCount = DB::table('erp_staffing_actions')->whereIn('status', ['open', 'in_progress'])->count();
         $todayStr = now()->format('Y-m-d');
-        $dailyAttendance = $this->dailyAttendance($todayStr);
+        $dailyAttendance = $this->dailyAttendance($todayStr, $attendanceService);
         $attendanceSummary = $this->attendanceSummary($dailyAttendance);
         $presentEmployees = $dailyAttendance
             ->whereIn('status', ['present', 'late'])
             ->values();
+        $employeesWithoutAttendancePhoto = DB::table('erp_attendance_records')
+            ->join('erp_employees', 'erp_employees.id', '=', 'erp_attendance_records.employee_id')
+            ->join('users', 'users.id', '=', 'erp_employees.user_id')
+            ->whereDate('erp_attendance_records.date', $todayStr)
+            ->whereIn('erp_attendance_records.status', ['present', 'late'])
+            ->whereNotNull('erp_attendance_records.clock_in')
+            ->where(function ($query): void {
+                $query->whereNull('erp_attendance_records.clock_in_photo_path')
+                    ->orWhere('erp_attendance_records.clock_in_photo_path', '');
+            })
+            ->orderBy('users.name')
+            ->get([
+                'erp_attendance_records.id',
+                'users.name as employee_name',
+                'erp_employees.employee_code',
+                'erp_employees.department',
+                'erp_attendance_records.clock_in',
+            ]);
         $attendanceActivity = $activeEmployees > 0
             ? round((($attendanceSummary['present'] + $attendanceSummary['late']) / $activeEmployees) * 100, 1)
             : 0;
@@ -151,6 +170,7 @@ class HrController extends Controller
                     'workforceRoster' => $totalEmployees,
                     'fieldReadiness' => $fieldAssigned,
                     'attendanceActivity' => $attendanceActivity,
+                    'noPhotoCheckIns' => $employeesWithoutAttendancePhoto->count(),
                     'openStaffingActions' => $openActionsCount,
                     'attendanceSummary' => [
                         'activeEmployees' => $attendanceSummary['active_employees'],
@@ -172,6 +192,7 @@ class HrController extends Controller
                     'shift_type' => $myShiftToday->shift_type ?? null,
                 ] : null,
                 'presentEmployees' => $presentEmployees,
+                'employeesWithoutAttendancePhoto' => $employeesWithoutAttendancePhoto,
                 'pendingLeaveRequests' => $pendingLeaveRequests,
                 'upcomingSchedules' => $upcomingSchedules,
                 'recentActivity' => $recentActivity,
@@ -361,13 +382,24 @@ class HrController extends Controller
                 'erp_attendance_records.date',
                 'erp_attendance_records.status',
                 'erp_attendance_records.clock_in',
+                'erp_attendance_records.clock_in_photo_path',
                 'erp_attendance_records.clock_out',
                 'erp_attendance_records.notes',
                 'users.name as employee_name',
                 'users.email as employee_email',
                 'erp_employees.employee_code',
                 'erp_employees.department',
+                'erp_employees.user_id',
             ]);
+
+        $attendanceRecords = $attendanceRecords->map(function (object $record) use ($request): object {
+            $record->clock_in_photo_url = $record->clock_in_photo_path && (in_array($request->user()->role, ['hr', 'hr_employee'], true) || (int) $request->user()->id === (int) $record->user_id)
+                ? route('employee.attendance.photo', ['record' => $record->id], absolute: false)
+                : null;
+            unset($record->clock_in_photo_path, $record->user_id);
+
+            return $record;
+        });
 
         $leaveRequests = DB::table('erp_leave_requests')
             ->join('erp_employees', 'erp_employees.id', '=', 'erp_leave_requests.employee_id')
@@ -565,83 +597,83 @@ class HrController extends Controller
     /**
      * Record a live Clock-In or Clock-Out for an employee (or the authenticated employee).
      */
-   public function clockEmployee(Request $request, AutomatedAttendanceService $service): RedirectResponse
-{
-    $validated = $request->validate([
-        'employee_id' => ['nullable', 'integer', 'exists:erp_employees,id'],
-        'date' => ['nullable', 'date_format:Y-m-d'],
-        'action' => ['required', 'in:clock_in,clock_out'],
-        'time' => ['nullable', 'date_format:H:i'],
-    ]);
+    public function clockEmployee(Request $request, AutomatedAttendanceService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'employee_id' => ['nullable', 'integer', 'exists:erp_employees,id'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'action' => ['required', 'in:clock_in,clock_out'],
+            'time' => ['nullable', 'date_format:H:i'],
+        ]);
 
-    $user = $request->user();
-    $isHrEmployee = $user->role === 'hr_employee';
-    $currentTime = now();
+        $user = $request->user();
+        $isHrEmployee = $user->role === 'hr_employee';
+        $currentTime = now();
 
-    if ($isHrEmployee) {
-        $ownEmployeeId = DB::table('erp_employees')
-            ->where('user_id', $user->id)
-            ->where('is_active', true)
-            ->value('id');
-
-        if (! $ownEmployeeId) {
-            return back()->with('error', 'No active employee profile found to clock.');
-        }
-
-        if (
-            isset($validated['employee_id']) &&
-            (int) $validated['employee_id'] !== (int) $ownEmployeeId
-        ) {
-            abort(403);
-        }
-
-        $employeeId = (int) $ownEmployeeId;
-
-        // Employees must use the actual server date and time.
-        $date = $currentTime->toDateString();
-        $time = $currentTime->format('H:i');
-    } else {
-        $employeeId = isset($validated['employee_id'])
-            ? (int) $validated['employee_id']
-            : (int) DB::table('erp_employees')
+        if ($isHrEmployee) {
+            $ownEmployeeId = DB::table('erp_employees')
                 ->where('user_id', $user->id)
                 ->where('is_active', true)
                 ->value('id');
 
-        if ($employeeId <= 0) {
-            return back()->with('error', 'No active employee profile found to clock.');
+            if (! $ownEmployeeId) {
+                return back()->with('error', 'No active employee profile found to clock.');
+            }
+
+            if (
+                isset($validated['employee_id']) &&
+                (int) $validated['employee_id'] !== (int) $ownEmployeeId
+            ) {
+                abort(403);
+            }
+
+            $employeeId = (int) $ownEmployeeId;
+
+            // Employees must use the actual server date and time.
+            $date = $currentTime->toDateString();
+            $time = $currentTime->format('H:i');
+        } else {
+            $employeeId = isset($validated['employee_id'])
+                ? (int) $validated['employee_id']
+                : (int) DB::table('erp_employees')
+                    ->where('user_id', $user->id)
+                    ->where('is_active', true)
+                    ->value('id');
+
+            if ($employeeId <= 0) {
+                return back()->with('error', 'No active employee profile found to clock.');
+            }
+
+            $date = $validated['date'] ?? $currentTime->toDateString();
+            $time = $validated['time'] ?? null;
         }
 
-        $date = $validated['date'] ?? $currentTime->toDateString();
-        $time = $validated['time'] ?? null;
+        $result = $service->clockEmployee(
+            $employeeId,
+            $date,
+            $validated['action'],
+            $time
+        );
+
+        if (! $result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+
+        $this->logAuditEvent(
+            $validated['action'] === 'clock_in'
+                ? 'ATTENDANCE_CLOCK_IN'
+                : 'ATTENDANCE_CLOCK_OUT',
+            'Employee',
+            (string) $employeeId,
+            [
+                'date' => $date,
+                'clock_in' => $result['clock_in'] ?? null,
+                'clock_out' => $result['clock_out'] ?? null,
+            ]
+        );
+
+        return back()->with('success', $result['message']);
     }
-
-    $result = $service->clockEmployee(
-        $employeeId,
-        $date,
-        $validated['action'],
-        $time
-    );
-
-    if (! $result['ok']) {
-        return back()->with('error', $result['message']);
-    }
-
-    $this->logAuditEvent(
-        $validated['action'] === 'clock_in'
-            ? 'ATTENDANCE_CLOCK_IN'
-            : 'ATTENDANCE_CLOCK_OUT',
-        'Employee',
-        (string) $employeeId,
-        [
-            'date' => $date,
-            'clock_in' => $result['clock_in'] ?? null,
-            'clock_out' => $result['clock_out'] ?? null,
-        ]
-    );
-
-    return back()->with('success', $result['message']);
-}
 
     /**
      * Build one attendance row per active employee for a selected date.
@@ -663,7 +695,7 @@ class HrController extends Controller
         $attendanceByEmployee = DB::table('erp_attendance_records')
             ->whereDate('date', $date)
             ->whereIn('employee_id', $employeeIds)
-            ->get(['employee_id', 'status', 'clock_in', 'clock_out', 'notes'])
+            ->get(['id', 'employee_id', 'status', 'clock_in', 'clock_out', 'clock_in_photo_path', 'notes'])
             ->keyBy('employee_id');
         $approvedLeaveEmployeeIds = DB::table('erp_leave_requests')
             ->where('status', 'approved')
@@ -717,6 +749,9 @@ class HrController extends Controller
                 'department' => $employee->department,
                 'clock_in' => $hasCheckedIn ? $clockIn : null,
                 'clock_out' => $hasCheckedIn ? $attendance->clock_out : null,
+                'clock_in_photo_url' => filled($attendance?->clock_in_photo_path)
+                    ? route('employee.attendance.photo', ['record' => $attendance->id], absolute: false)
+                    : null,
                 'time_in' => $timeIn,
                 'time_out' => $timeOut,
                 'status' => $status,
@@ -831,16 +866,17 @@ class HrController extends Controller
         $validated = $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|email|max:255',
-            'employee_code' => 'nullable|string|max:100',
             'department' => ['required', Rule::in($this->employeeDepartments())],
-            'position' => 'required|string|max:255',
+            'position' => ['required', Rule::in($this->positionsForDepartment($request->string('department')->toString()))],
             'zone_id' => 'nullable|exists:erp_zones,id',
             'depot_id' => 'nullable|exists:erp_depots,id',
             'is_active' => 'boolean',
         ]);
 
         $email = strtolower(trim($validated['email']));
-        $createdNewAccount = DB::transaction(function () use ($validated, $email): bool {
+        $role = $this->roleForEmployee($validated['department'], $validated['position']);
+        $employeeCode = $this->nextEmployeeCode($validated['department']);
+        $createdNewAccount = DB::transaction(function () use ($validated, $email, $role, $employeeCode): bool {
             $now = now();
             $user = DB::table('users')->where('email', $email)->first();
 
@@ -857,55 +893,51 @@ class HrController extends Controller
                 $userId = DB::table('users')->insertGetId([
                     'name' => $validated['name'],
                     'email' => $email,
-                    'password' => Hash::make(Str::random(64)),
-                    'role' => null,
+                    'password' => Hash::make('password123'),
+                    'role' => $role,
                     'created_at' => $now,
                     'updated_at' => $now,
                 ]);
                 $createdNewAccount = true;
             }
 
-            DB::table('erp_employees')->insert([
+            $employeeId = DB::table('erp_employees')->insertGetId([
                 'user_id' => $userId,
-                'employee_code' => $validated['employee_code'],
+                'employee_code' => $employeeCode,
                 'department' => $validated['department'],
                 'position' => $validated['position'],
                 'zone_id' => $validated['zone_id'] ?? null,
                 'depot_id' => $validated['depot_id'] ?? null,
                 'is_active' => $validated['is_active'] ?? true,
-              
-              $role = $this->roleForEmployee($validated['department'], $validated['position']);
-        $employeeCode = $this->nextEmployeeCode($validated['department']);
-
-        $user = DB::table('users')->where('email', $email)->first();
-        if (! $user) {
-            $userId = DB::table('users')->insertGetId([
-                'name' => $validated['name'],
-                'email' => $email,
-                'password' => Hash::make('password123'),
-                'role' => $role,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
 
-        DB::table('users')->where('id', $userId)->update([
-            'role' => $role,
-            'updated_at' => $now,
-        ]);
+            DB::table('users')->where('id', $userId)->update(['role' => $role, 'updated_at' => $now]);
 
-        $empId = DB::table('erp_employees')->insertGetId([
-            'user_id' => $userId,
-            'employee_code' => $employeeCode,
-            'department' => $validated['department'],
-            'position' => $validated['position'],
-            'zone_id' => $validated['zone_id'] ?? null,
-            'depot_id' => $validated['depot_id'] ?? null,
-            'is_active' => $validated['is_active'] ?? true,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+            if ($validated['is_active'] ?? true) {
+                DB::table('erp_shifts')->insert([
+                    'employee_id' => $employeeId,
+                    'shift_type' => 'morning',
+                    'shift_date' => $now->toDateString(),
+                    'status' => 'scheduled',
+                    'notes' => 'Initial shift assigned when employee account was created',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
 
-        $this->logAuditEvent('EMPLOYEE_ADDED', 'Employee', $employeeCode, [...$validated, 'employee_code' => $employeeCode]);
+            $this->logAuditEvent('EMPLOYEE_ADDED', 'Employee', $employeeCode, [...$validated, 'employee_code' => $employeeCode, 'role' => $role]);
+
+            return $createdNewAccount;
+        });
+
+        if ($createdNewAccount) {
+            return back()->with(
+                'success',
+                "Employee {$validated['name']} added as {$validated['position']} with the initial password password123.",
+            );
+        }
 
         return back()->with('success', "Employee {$validated['name']} added successfully.");
     }
@@ -917,7 +949,7 @@ class HrController extends Controller
     {
         $validated = $request->validate([
             'department' => ['required', Rule::in($this->employeeDepartments())],
-            'position' => 'required|string|max:255',
+            'position' => ['required', Rule::in($this->positionsForDepartment($request->string('department')->toString()))],
             'zone_id' => 'nullable|exists:erp_zones,id',
             'depot_id' => 'nullable|exists:erp_depots,id',
             'is_active' => 'required|boolean',
@@ -959,16 +991,28 @@ class HrController extends Controller
 
     private function roleForEmployee(string $department, string $position): string
     {
-        $isSupervisor = preg_match('/supervisor|manager|lead|head|director|coordinator/i', $position) === 1;
-
         return match ($department) {
-            'HR & Workforce' => $isSupervisor ? 'hr' : 'hr_employee',
-            'Field Operations' => $isSupervisor ? 'field_operations' : 'field_operations_staff',
-            'Inventory & Logistics' => $isSupervisor ? 'inventory' : 'inventory_staff',
-            'Sales & Trade' => $isSupervisor ? 'sales' : 'sales_staff',
-            'Finance & Accounting' => $isSupervisor ? 'finance' : 'finance_staff',
-            'Farmer Subsidies' => $isSupervisor ? 'subsidy' : 'subsidy_staff',
+            'HR & Workforce' => $position === 'HR Manager' ? 'hr' : 'hr_employee',
+            'Field Operations' => $position === 'Field Operations Supervisor' ? 'field_operations' : 'field_operations_staff',
+            'Inventory & Logistics' => $position === 'Inventory Supervisor' ? 'inventory' : 'inventory_staff',
+            'Sales & Trade' => $position === 'Sales Supervisor' ? 'sales' : 'sales_staff',
+            'Finance & Accounting' => $position === 'Finance Supervisor' ? 'finance' : 'finance_staff',
+            'Farmer Subsidies' => $position === 'Subsidy Supervisor' ? 'subsidy' : 'subsidy_staff',
             default => 'hr_employee',
+        };
+    }
+
+    /** @return list<string> */
+    private function positionsForDepartment(string $department): array
+    {
+        return match ($department) {
+            'HR & Workforce' => ['HR Employee', 'HR Manager'],
+            'Field Operations' => ['Field Operations Staff', 'Field Operations Supervisor'],
+            'Inventory & Logistics' => ['Inventory Staff', 'Inventory Supervisor'],
+            'Sales & Trade' => ['Sales Staff', 'Sales Supervisor'],
+            'Finance & Accounting' => ['Finance Staff', 'Finance Supervisor'],
+            'Farmer Subsidies' => ['Subsidy Staff', 'Subsidy Supervisor'],
+            default => [],
         };
     }
 

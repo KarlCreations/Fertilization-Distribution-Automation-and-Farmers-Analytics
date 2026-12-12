@@ -166,7 +166,11 @@ export default function CrudManager({
                                             >
                                                 <option value="">Select {field.label.toLowerCase()}</option>
                                                 {(field.options ?? [])
-                                                    .filter((option) => option.label.toLowerCase().includes((optionSearch[field.name] ?? '').toLowerCase()))
+                                                    .filter(
+                                                        (option) =>
+                                                            typeof option.label === 'string' &&
+                                                            option.label.toLowerCase().includes((optionSearch[field.name] ?? '').toLowerCase()),
+                                                    )
                                                     .map((option) => (
                                                         <option key={option.value} value={option.value}>
                                                             {option.label}

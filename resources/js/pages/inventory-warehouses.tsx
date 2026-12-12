@@ -1,4 +1,3 @@
-import { Head, usePage } from '@inertiajs/react';
 import { Head, usePage, usePoll } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import {
@@ -6,12 +5,6 @@ import {
     Building2,
     ClipboardList,
     Download,
-    FileCheck2,
-    Gauge,
-    Leaf,
-    MapPin,
-    Menu,
-    LayoutDashboard,
     Leaf,
     MapPin,
     Plus,
@@ -21,9 +14,7 @@ import {
     ShieldCheck,
     SlidersHorizontal,
     Truck,
-    WalletCards,
     Warehouse,
-    LogOut,
 } from 'lucide-react';
 
 import WorkspaceNotifications from '@/components/workspace-notifications';
@@ -36,15 +27,6 @@ import InventoryAnalyticsCharts from '@/components/inventory-analytics-charts';
 import StockMovementDialog from '@/components/stock-movement-dialog';
 import StockReceiptDialog from '@/components/stock-receipt-dialog';
 import { type SharedData } from '@/types';
-
-const metrics = [
-    { key: 'stockOnHand', label: 'Stock on hand (MT)', icon: Boxes, tone: 'bg-[#eff8ff] text-[#175cd3]' },
-    { key: 'incomingStock', label: 'Incoming stock (MT)', icon: Package, tone: 'bg-[#ecfdf3] text-[#067647]' },
-    { key: 'outgoingStock', label: 'Outgoing stock (MT)', icon: Truck, tone: 'bg-[#fff6ed] text-[#c4320a]' },
-    { key: 'reorderAlerts', label: 'Reorder alerts', icon: ShieldCheck, tone: 'bg-[#fff1f0] text-[#d92d20]' },
-    { key: 'batchCount', label: 'Stock batches', icon: Truck, tone: 'bg-[#eff4ff] text-[#175cd3]' },
-    { key: 'depotCount', label: 'Active depots', icon: RefreshCw, tone: 'bg-[#ecfdf3] text-[#067647]' },
-];
 
 function Panel({
     title,
@@ -90,83 +72,6 @@ function ZoneBoundaryEditor({ zones }: { zones: ZoneBoundary[] }) {
             {zones.map((zone) => <div key={zone.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] px-3 py-2.5 text-xs font-medium text-[#344054]">{zone.name}</div>)}
         </div>
     </section>;
-}
-
-function Navigation() {
-    return (
-        <aside className="hidden min-h-[calc(100vh-4rem)] border-r border-[#eaecf0] bg-white p-3 lg:block">
-            <p className="px-3 pt-3 pb-2 text-[10px] font-semibold tracking-[0.12em] text-[#98a2b3] uppercase">Workspace</p>
-            <nav className="grid gap-1" aria-label="Primary navigation">
-                <Link
-                    href={route('dashboard')}
-                    className="flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <LayoutDashboard className="size-4" />
-                    Overview
-                </Link>
-                <Link
-                    href={route('farmer-registry')}
-                    className="flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <Sprout className="size-4" />
-                    Farmer registry
-                </Link>
-                <Link
-                    href={route('inventory-warehouses')}
-                    className="flex h-10 items-center gap-3 rounded-md bg-[#eff4ff] px-3 text-sm font-medium text-[#175cd3]"
-                >
-                    <Package className="size-4" />
-                    Inventory
-                </Link>
-                <Link
-                    href={route('sales-commodities')}
-                    className="flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <Truck className="size-4" />
-                    Trade hub
-                </Link>
-                <Link
-                    href={route('finance-impact')}
-                    className="flex h-10 items-center gap-3 rounded-md px-3 text-left text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <WalletCards className="size-4" />
-                    Financials
-                </Link>
-                <Link
-                    href={route('hr-workforce')}
-                    className="flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <UsersRound className="size-4" />
-                    HR & workforce
-                </Link>
-                <Link
-                    href={route('system-admin')}
-                    className="flex h-10 items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <Settings className="size-4" />
-                    System administration
-                </Link>
-            </nav>
-            <div className="mt-7 border-t border-[#eaecf0] pt-5">
-                <Link
-                    href={route('system-settings')}
-                    className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <Settings className="size-4" />
-                    System settings
-                </Link>
-                <Link
-                    href={route('logout')}
-                    method="post"
-                    as="button"
-                    className="flex h-10 w-full items-center gap-3 rounded-md px-3 text-sm font-medium text-[#475467] hover:bg-[#f9fafb]"
-                >
-                    <LogOut className="size-4" />
-                    Sign out
-                </Link>
-            </div>
-        </aside>
-    );
 }
 
 type StockRecord = {
@@ -290,8 +195,6 @@ export default function InventoryWarehouses({
     latestReconciliation: { created_at: string; target_id: string | null; user_name: string | null } | null;
     commodities: { id: number; name: string; sku: string; category: string; unit: string }[];
     batches: { id: number; lot_no: string; commodity_id: number }[];
-    commodities: { id: number; name: string; sku: string }[];
-    batches: { id: number; lot_number: string; commodity_id: number }[];
     commodityRecords: CommodityRecord[];
 }) {
     const { auth } = usePage<SharedData>().props;
@@ -451,7 +354,6 @@ export default function InventoryWarehouses({
                                     type="button"
                                     onClick={() => setShowReceiptDialog(true)}
                                     hidden={isExecutiveReadOnly}
-                                    onClick={() => document.getElementById('add-stock-crud')?.click()}
                                     className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
                                 >
                                     <Plus className="size-4" />
@@ -480,6 +382,7 @@ export default function InventoryWarehouses({
                                 </select>
                             </label>
                         </section>
+                        <ZoneBoundaryEditor zones={zoneBoundaries} />
                         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Inventory analytics">
                             <article className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
                                 <div className="flex items-start justify-between gap-3">
@@ -644,8 +547,6 @@ export default function InventoryWarehouses({
                                     <div className="border-t border-[#eaecf0] px-5 py-3 text-xs text-[#667085]">
                                         Reporting period: {receiptPeriod === 'all' ? 'all receipt dates' : receiptPeriod === 'year' ? 'this year' : `last ${receiptPeriod} days`}. Stock quantities are displayed in each commodity's unit basis.
                                     </div>
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full min-w-[940px] text-left">
                                     <div className="max-h-[620px] overflow-auto">
                                         <table className="w-full min-w-[760px] text-left">
                                             <thead className="bg-[#f9fafb] text-[10px] font-semibold tracking-[0.08em] text-[#667085] uppercase">
@@ -696,6 +597,7 @@ export default function InventoryWarehouses({
                                     </div>
                                     <div className="flex items-center justify-between border-t border-[#eaecf0] px-5 py-4 text-xs text-[#98a2b3]">
                                         <span>{filteredStockRecords.length} of {receiptCohortRecords.length} stock records in this reporting period.</span>
+                                        <ListPagination total={filteredStockRecords.length} page={stockPage} onPageChange={setStockPage} />
                                     </div>
                                 </Panel>
                                 <Panel title="Depot capacity & stock movement" icon={MapPin}>
@@ -756,18 +658,6 @@ export default function InventoryWarehouses({
                                                     </div>
                                                 );
                                             })}
-                                                    <p className="mt-1 text-xs text-[#667085]">
-                                                        {event.action === 'transferred'
-                                                            ? `${String(event.payload.quantity ?? 0)} MT · depot ${String(event.payload.source_depot_id ?? '—')} to ${String(event.payload.destination_depot_id ?? '—')}`
-                                                            : event.action === 'outgoing_recorded'
-                                                                ? `${String(event.payload.quantity ?? 0)} MT dispatched · delivery ${String(event.payload.delivery_status ?? 'pending')}`
-                                                                : event.action === 'received'
-                                                                    ? `${String(event.payload.quantity ?? 0)} MT received into stock`
-                                                                    : `Stock #${event.target_id ?? '—'} · ${String(event.payload.previous_qty ?? 0)} → ${String(event.payload.counted_qty ?? 0)} MT`}
-                                                    </p>
-                                                    <p className="mt-1 text-[10px] text-[#98a2b3]">By {event.user_name}</p>
-                                                </div>
-                                            ))}
                                         </div>
                                     </div>
                                 </Panel>
@@ -803,7 +693,7 @@ export default function InventoryWarehouses({
                                                 {reorderRecords.slice(0, 5).map((stock) => (
                                                     <div key={stock.id} className="flex items-center justify-between gap-3 rounded-md bg-[#fffaeb] p-3">
                                                         <div className="min-w-0">
-                                                            <p className="truncate text-xs font-medium text-[#344054]">{stock.commodity_name} · {stock.lot_number}</p>
+                                                            <p className="truncate text-xs font-medium text-[#344054]">{stock.commodity_name} · {stock.lot_no}</p>
                                                             <p className="mt-1 truncate text-[10px] text-[#667085]">{stock.depot_name}</p>
                                                         </div>
                                                         <span className="shrink-0 text-xs font-semibold text-[#b54708]">{Number(stock.on_hand_qty).toLocaleString()} {stock.unit}</span>

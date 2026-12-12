@@ -42,13 +42,13 @@ class AutomatedAttendanceService
 
         if ($employees->isEmpty()) {
             return [
-    'recorded' => 0,
-    'skipped' => 0,
-    'present' => 0,
-    'scheduled' => 0,
-    'on_leave' => 0,
-    'rest_day' => 0,
-];
+                'recorded' => 0,
+                'skipped' => 0,
+                'present' => 0,
+                'scheduled' => 0,
+                'on_leave' => 0,
+                'rest_day' => 0,
+            ];
         }
 
         $employeeIds = $employees->pluck('id');
@@ -79,13 +79,13 @@ class AutomatedAttendanceService
         $now = now();
         $recordsToUpsert = [];
         $stats = [
-    'recorded' => 0,
-    'skipped' => 0,
-    'present' => 0,
-    'scheduled' => 0,
-    'on_leave' => 0,
-    'rest_day' => 0,
-];
+            'recorded' => 0,
+            'skipped' => 0,
+            'present' => 0,
+            'scheduled' => 0,
+            'on_leave' => 0,
+            'rest_day' => 0,
+        ];
 
         foreach ($employees as $employee) {
             $existing = $existingByEmployee->get($employee->id);
@@ -104,14 +104,14 @@ class AutomatedAttendanceService
                 $notes = 'Auto-recorded from approved leave';
                 $stats['on_leave']++;
             } elseif ($shiftsByEmployee->has($employee->id)) {
-    $shift = $shiftsByEmployee->get($employee->id);
+                $shift = $shiftsByEmployee->get($employee->id);
 
-    $status = 'scheduled';
-    $clockIn = null;
-    $clockOut = null;
-    $notes = 'Scheduled '.str_replace('_', ' ', $shift->shift_type).' shift; awaiting clock-in';
+                $status = 'scheduled';
+                $clockIn = null;
+                $clockOut = null;
+                $notes = 'Scheduled '.str_replace('_', ' ', $shift->shift_type).' shift; awaiting clock-in';
 
-    $stats['scheduled']++;
+                $stats['scheduled']++;
             } else {
                 $status = 'rest_day';
                 $clockIn = null;
@@ -147,193 +147,213 @@ class AutomatedAttendanceService
     }
 
     /**
-     * Automatically clock an employee in or out for a given date.
+     * Record an employee clock-in or clock-out for the current attendance session.
      *
-     * @return array{ok: bool, message: string, status?: string, clock_in?: string, clock_out?: ?string}
+     * @return array{ok: bool, message: string, status?: string, clock_in?: string, clock_out?: ?string, session_number?: int}
      */
+    public function clockEmployee(int $employeeId, string $date, string $action, ?string $time = null): array
+    {
+        $employee = DB::table('erp_employees')
+            ->where('id', $employeeId)
+            ->where('is_active', true)
+            ->first(['id']);
 
-/**
- * Record an employee clock-in or clock-out.
- */
-public function clockEmployee(
-    int $employeeId,
-    string $date,
-    string $action,
-    ?string $time = null
-): array {
-    $employee = DB::table('erp_employees')
-        ->where('id', $employeeId)
-        ->where('is_active', true)
-        ->first();
-
-    if (! $employee) {
-        return [
-            'ok' => false,
-            'message' => 'Active employee record not found.',
-        ];
-    }
-
-    if (! in_array($action, ['clock_in', 'clock_out'], true)) {
-        return [
-            'ok' => false,
-            'message' => 'Invalid attendance action.',
-        ];
-    }
-
-    $timestamp = $time
-        ? Carbon::createFromFormat('H:i', $time)
-        : now();
-
-    $formattedTime = $timestamp->format('h:i A');
-    $now = now();
-
-    $shiftType = DB::table('erp_shifts')
-        ->where('employee_id', $employeeId)
-        ->where('shift_date', $date)
-        ->where('status', '!=', 'cancelled')
-        ->orderByDesc('id')
-        ->value('shift_type');
-
-    $existing = DB::table('erp_attendance_records')
-        ->where('employee_id', $employeeId)
-        ->whereDate('date', $date)
-        ->first();
-
-    if ($action === 'clock_in') {
-        if (
-            $existing &&
-            is_string($existing->clock_in) &&
-            trim($existing->clock_in) !== ''
-        ) {
-            return [
-                'ok' => false,
-                'message' => 'Employee has already clocked in for this date.',
-            ];
+        if (! $employee) {
+            return ['ok' => false, 'message' => 'Active employee record not found.'];
         }
 
-        $status = $this->isLate($shiftType, $timestamp)
-            ? 'late'
-            : 'present';
+        if (! in_array($action, ['clock_in', 'clock_out'], true)) {
+            return ['ok' => false, 'message' => 'Invalid attendance action.'];
+        }
 
-        DB::table('erp_attendance_records')->upsert(
-            [[
-                'employee_id' => $employeeId,
-                'date' => $date,
-                'status' => $status,
-                'clock_in' => $formattedTime,
-                'clock_out' => $existing?->clock_out,
-                'notes' => 'Auto-recorded via time clock',
-                'created_at' => $existing?->created_at ?? $now,
-                'updated_at' => $now,
-            ]],
-            ['employee_id', 'date'],
-            ['status', 'clock_in', 'notes', 'updated_at'],
-        );
+        $timestamp = $time ? Carbon::createFromFormat('H:i', $time) : now();
+        $formattedTime = $timestamp->format('h:i A');
+        $now = now();
 
-        return [
-            'ok' => true,
-            'message' => "Clocked in at {$formattedTime} ({$status}).",
-            'status' => $status,
-            'clock_in' => $formattedTime,
-            'clock_out' => $existing?->clock_out,
-        ];
-    }
+        return DB::transaction(function () use ($employeeId, $date, $action, $timestamp, $formattedTime, $now): array {
+            $attendance = DB::table('erp_attendance_records')
+                ->where('employee_id', $employeeId)
+                ->whereDate('date', $date)
+                ->lockForUpdate()
+                ->first();
 
-    if (
-        ! $existing ||
-        ! is_string($existing->clock_in) ||
-        trim($existing->clock_in) === ''
-    ) {
-        return [
-            'ok' => false,
-            'message' => 'Employee must clock in before clocking out.',
-        ];
-    }
+            $latestSession = DB::table('erp_attendance_sessions')
+                ->where('employee_id', $employeeId)
+                ->whereDate('date', $date)
+                ->orderByDesc('session_number')
+                ->lockForUpdate()
+                ->first();
 
-    if (
-        is_string($existing->clock_out) &&
-        trim($existing->clock_out) !== ''
-    ) {
-        return [
-            'ok' => false,
-            'message' => 'Employee has already clocked out for this date.',
-        ];
-    }
-
-    $clockInTime = Carbon::createFromFormat(
-        'h:i A',
-        trim($existing->clock_in)
-    );
-
-    if ($timestamp->format('H:i') <= $clockInTime->format('H:i')) {
-        return [
-            'ok' => false,
-            'message' => 'Clock-out time must be later than clock-in time.',
-        ];
-    }
-
-    DB::table('erp_attendance_records')
-        ->where('id', $existing->id)
-        ->update([
-            'clock_out' => $formattedTime,
-            'updated_at' => $now,
-        ]);
-
-    return [
-        'ok' => true,
-        'message' => "Clocked out at {$formattedTime}.",
-        'status' => $existing->status,
-        'clock_in' => $existing->clock_in,
-        'clock_out' => $formattedTime,
-    ];
-}
-
-/**
- * Sync an approved leave range to daily attendance records
- * without overwriting actual clock-ins.
- */
-public function syncApprovedLeave(int $employeeId, string $startDate, string $endDate): void
-{
-    $start = Carbon::parse($startDate)->startOfDay();
-    $end = Carbon::parse($endDate)->startOfDay();
-
-    if ($end->lt($start) || $start->diffInDays($end) > 60) {
-        return;
-    }
-
-    $now = now();
-    $cursor = $start->copy();
-
-    while ($cursor->lte($end)) {
-        $dateStr = $cursor->toDateString();
-
-        $existing = DB::table('erp_attendance_records')
-            ->where('employee_id', $employeeId)
-            ->whereDate('date', $dateStr)
-            ->first();
-
-        $hasClockIn = $existing
-            && is_string($existing->clock_in)
-            && trim($existing->clock_in) !== '';
-
-        if (! $hasClockIn) {
-            DB::table('erp_attendance_records')->upsert(
-                [[
+            if (! $latestSession && filled($attendance?->clock_in)) {
+                DB::table('erp_attendance_sessions')->insertOrIgnore([
+                    'attendance_record_id' => $attendance->id,
                     'employee_id' => $employeeId,
-                    'date' => $dateStr,
-                    'status' => 'on_leave',
-                    'clock_in' => null,
+                    'date' => $date,
+                    'session_number' => 1,
+                    'status' => $attendance->status,
+                    'clock_in' => $attendance->clock_in,
+                    'clock_out' => $attendance->clock_out,
+                    'clock_in_photo_path' => $attendance->clock_in_photo_path,
+                    'notes' => $attendance->notes,
+                    'created_at' => $attendance->created_at ?? $now,
+                    'updated_at' => $attendance->updated_at ?? $now,
+                ]);
+
+                $latestSession = DB::table('erp_attendance_sessions')
+                    ->where('employee_id', $employeeId)
+                    ->whereDate('date', $date)
+                    ->orderByDesc('session_number')
+                    ->lockForUpdate()
+                    ->first();
+            }
+
+            if ($action === 'clock_in') {
+                if ($latestSession && ! filled($latestSession->clock_out)) {
+                    return [
+                        'ok' => false,
+                        'message' => 'Clock out of your current attendance session before clocking in again.',
+                    ];
+                }
+
+                $sessionNumber = ((int) ($latestSession->session_number ?? 0)) + 1;
+                $shiftType = DB::table('erp_shifts')
+                    ->where('employee_id', $employeeId)
+                    ->where('shift_date', $date)
+                    ->where('status', '!=', 'cancelled')
+                    ->orderByDesc('id')
+                    ->value('shift_type');
+                $status = $sessionNumber === 1 && $this->isLate($shiftType, $timestamp) ? 'late' : 'present';
+
+                if (! $attendance) {
+                    $attendanceId = DB::table('erp_attendance_records')->insertGetId([
+                        'employee_id' => $employeeId,
+                        'date' => $date,
+                        'status' => $status,
+                        'clock_in' => $formattedTime,
+                        'clock_out' => null,
+                        'notes' => 'Auto-recorded via time clock',
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                } else {
+                    $attendanceId = (int) $attendance->id;
+                    $updates = [
+                        'clock_out' => null,
+                        'clock_in_photo_path' => null,
+                        'updated_at' => $now,
+                    ];
+
+                    if (! filled($attendance->clock_in)) {
+                        $updates['status'] = $status;
+                        $updates['clock_in'] = $formattedTime;
+                        $updates['notes'] = 'Auto-recorded via time clock';
+                    }
+
+                    DB::table('erp_attendance_records')->where('id', $attendanceId)->update($updates);
+                }
+
+                DB::table('erp_attendance_sessions')->insert([
+                    'attendance_record_id' => $attendanceId,
+                    'employee_id' => $employeeId,
+                    'date' => $date,
+                    'session_number' => $sessionNumber,
+                    'status' => $status,
+                    'clock_in' => $formattedTime,
                     'clock_out' => null,
-                    'notes' => 'Auto-synced from approved leave',
-                    'created_at' => $existing?->created_at ?? $now,
+                    'notes' => 'Employee attendance session',
+                    'created_at' => $now,
                     'updated_at' => $now,
-                ]],
-                ['employee_id', 'date'],
-                ['status', 'clock_in', 'clock_out', 'notes', 'updated_at'],
-            );
+                ]);
+
+                return [
+                    'ok' => true,
+                    'message' => "Attendance session {$sessionNumber} started at {$formattedTime}.",
+                    'status' => $status,
+                    'clock_in' => $formattedTime,
+                    'clock_out' => null,
+                    'session_number' => $sessionNumber,
+                ];
+            }
+
+            if (! $latestSession || ! filled($latestSession->clock_in)) {
+                return ['ok' => false, 'message' => 'Clock in before clocking out.'];
+            }
+
+            if (filled($latestSession->clock_out)) {
+                return ['ok' => false, 'message' => 'This attendance session is already clocked out.'];
+            }
+
+            $clockInTime = Carbon::parse($latestSession->clock_in);
+            if ($timestamp->format('H:i') <= $clockInTime->format('H:i')) {
+                return ['ok' => false, 'message' => 'Clock-out time must be later than clock-in time.'];
+            }
+
+            DB::table('erp_attendance_sessions')->where('id', $latestSession->id)->update([
+                'clock_out' => $formattedTime,
+                'updated_at' => $now,
+            ]);
+            DB::table('erp_attendance_records')->where('id', $latestSession->attendance_record_id)->update([
+                'clock_out' => $formattedTime,
+                'updated_at' => $now,
+            ]);
+
+            return [
+                'ok' => true,
+                'message' => "Attendance session {$latestSession->session_number} ended at {$formattedTime}.",
+                'status' => $latestSession->status,
+                'clock_in' => $latestSession->clock_in,
+                'clock_out' => $formattedTime,
+                'session_number' => (int) $latestSession->session_number,
+            ];
+        });
+    }
+
+    /**
+     * Sync an approved leave range to daily attendance records
+     * without overwriting actual clock-ins.
+     */
+    public function syncApprovedLeave(int $employeeId, string $startDate, string $endDate): void
+    {
+        $start = Carbon::parse($startDate)->startOfDay();
+        $end = Carbon::parse($endDate)->startOfDay();
+
+        if ($end->lt($start) || $start->diffInDays($end) > 60) {
+            return;
         }
 
-        $cursor->addDay();
+        $now = now();
+        $cursor = $start->copy();
+
+        while ($cursor->lte($end)) {
+            $dateStr = $cursor->toDateString();
+
+            $existing = DB::table('erp_attendance_records')
+                ->where('employee_id', $employeeId)
+                ->whereDate('date', $dateStr)
+                ->first();
+
+            $hasClockIn = $existing
+                && is_string($existing->clock_in)
+                && trim($existing->clock_in) !== '';
+
+            if (! $hasClockIn) {
+                DB::table('erp_attendance_records')->upsert(
+                    [[
+                        'employee_id' => $employeeId,
+                        'date' => $dateStr,
+                        'status' => 'on_leave',
+                        'clock_in' => null,
+                        'clock_out' => null,
+                        'notes' => 'Auto-synced from approved leave',
+                        'created_at' => $existing?->created_at ?? $now,
+                        'updated_at' => $now,
+                    ]],
+                    ['employee_id', 'date'],
+                    ['status', 'clock_in', 'clock_out', 'notes', 'updated_at'],
+                );
+            }
+
+            $cursor->addDay();
+        }
     }
-}
 }

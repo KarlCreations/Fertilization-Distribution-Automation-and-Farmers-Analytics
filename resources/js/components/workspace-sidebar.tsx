@@ -1,6 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarClock, LayoutDashboard, LogOut, Package, Settings, Sprout, Truck, UserCog, UserRound, UsersRound, WalletCards, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
     ClipboardCheck,
     ClipboardList,
@@ -18,7 +17,6 @@ import {
     WalletCards,
     X,
 } from 'lucide-react';
-import { useState } from 'react';
 
 import WorkspaceFlash from '@/components/workspace-flash';
 import { type SharedData } from '@/types';
@@ -35,6 +33,7 @@ export const workspaceLinks = [
     },
     { label: 'Finance dashboard', icon: WalletCards, routeName: 'finance-dashboard', roles: ['executive', 'manager', 'admin', 'operations_director', 'finance', 'finance_staff'] },
     { label: 'My HR dashboard', icon: UsersRound, routeName: 'hr-dashboard', roles: ['hr', 'hr_employee'] },
+    { label: 'My Attendance', icon: CalendarClock, routeName: 'employee.attendance.create', roles: ['inventory', 'inventory_staff', 'sales', 'sales_staff', 'finance', 'finance_staff', 'hr', 'hr_employee', 'subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff'] },
     {
         label: 'HR & workforce',
         icon: UsersRound,

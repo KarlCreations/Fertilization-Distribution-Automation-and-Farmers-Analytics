@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('login', [AuthenticatedSessionController::class, 'create'])
     ->name('login');
 
+Route::post('login/development', [AuthenticatedSessionController::class, 'developmentQuickLogin'])
+    ->name('login.development');
+
 Route::middleware('guest')->group(function () {
     Route::get('farmer/register', [RegisteredUserController::class, 'createFarmer'])->name('farmer-register');
     Route::post('farmer/register', [RegisteredUserController::class, 'storeFarmer'])->name('farmer-register.store');
@@ -22,9 +25,6 @@ Route::middleware('guest')->group(function () {
     Route::post('register', [RegisteredUserController::class, 'store']);
 
     Route::post('login', [AuthenticatedSessionController::class, 'store']);
-
-    Route::post('login/development', [AuthenticatedSessionController::class, 'developmentQuickLogin'])
-        ->name('login.development');
 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');

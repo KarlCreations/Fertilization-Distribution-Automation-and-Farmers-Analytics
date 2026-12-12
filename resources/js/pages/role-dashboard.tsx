@@ -7,20 +7,22 @@ import {
     CalendarClock,
     CheckCircle2,
     CircleAlert,
+    CircleHelp,
     Clock,
     Database,
     FileText,
+    Leaf,
     LogIn,
     LogOut,
     MapPinned,
+    Menu,
     Plus,
+    Search,
     ShieldCheck,
     Sparkles,
     UserCheck,
     UsersRound,
     Truck,
-    UserCheck,
-    UsersRound,
     WalletCards,
     Warehouse,
     X,
@@ -52,10 +54,11 @@ type DashboardData = {
         disbursed_qty: number;
         remaining_qty: number;
     }>;
-    metrics: {
+    metrics?: {
         workforceRoster: number;
         fieldReadiness: number;
         attendanceActivity: number;
+        noPhotoCheckIns?: number;
         openStaffingActions: number;
         attendanceSummary?: {
             activeEmployees: number;
@@ -82,6 +85,13 @@ type DashboardData = {
         department: string | null;
         time_in: string | null;
         status: 'present' | 'late';
+    }>;
+    employeesWithoutAttendancePhoto?: Array<{
+        id: number;
+        employee_name: string;
+        employee_code: string;
+        department: string | null;
+        clock_in: string;
     }>;
     pendingLeaveRequests?: Array<{
         id: number;
@@ -570,12 +580,10 @@ function EmptyPanel({ title, icon: Icon }: { title: string; icon: typeof Databas
     );
 }
 
-export default function RoleDashboard({ role, dashboardData }: { role: Role; dashboardData?: DashboardData }) {
-    const { flash } = usePage<SharedData & { flash?: { success?: string; error?: string } }>().props;
 export default function RoleDashboard({ role, dashboardData, financeData }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot }) {
-    const { flash } = usePage<SharedData & { flash?: { success?: string } }>().props;
+    const { flash } = usePage<SharedData & { flash?: { success?: string; error?: string } }>().props;
     const content = dashboardContent[role];
-    const attendanceSummary = dashboardData?.metrics.attendanceSummary;
+    const attendanceSummary = dashboardData?.metrics?.attendanceSummary;
     const activeEmployeeCount = attendanceSummary?.activeEmployees ?? 0;
     const departmentBreakdown = dashboardData?.departmentBreakdown ?? [];
     const largestDepartment = Math.max(...departmentBreakdown.map((department) => department.total), 1);
@@ -589,7 +597,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
     const hrMetrics = [
         {
             label: 'Total employees',
-            value: dashboardData?.metrics.workforceRoster ?? 0,
+            value: dashboardData?.metrics?.workforceRoster ?? 0,
             note: 'Employee profiles in the roster',
             icon: UsersRound,
             tone: 'bg-[#eff4ff] text-[#175cd3]',
@@ -633,7 +641,6 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
     const [reviewingLeaveId, setReviewingLeaveId] = useState<number | null>(null);
     const [clocking, setClocking] = useState(false);
     const [autoRecording, setAutoRecording] = useState(false);
-    const { data: actionData, setData: setActionData, post: postAction, processing: actionProcessing, reset: resetAction, errors: actionErrors } = useForm({
     const [fieldOperationsPage, setFieldOperationsPage] = useState(1);
     const fieldOperationsPageSize = 10;
     const fieldOperations = dashboardData?.fieldOperations ?? [];
@@ -644,6 +651,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
         post: postAction,
         processing: actionProcessing,
         reset: resetAction,
+        errors: actionErrors,
     } = useForm({
         title: '',
         action_type: 'dispatch',
@@ -776,73 +784,15 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                     <div>
                                         <p className="text-sm font-semibold text-[#101828] dark:text-white">
                                             My Time Clock ({dashboardData.myTimeClock.employee_code})
-                        {/* Top KPI Cards */}
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.customMetrics ? (
-                                dashboardData.customMetrics.map((metric, index) => (
-                                    <div key={metric.label} className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">{metric.label}</p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:text-blue-400">
-                                                {[Warehouse, Truck, Activity, Database][index] && (() => { const Icon = [Warehouse, Truck, Activity, Database][index]; return <Icon className="size-4" />; })()}
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">{metric.value.toLocaleString()}{metric.suffix}</p>
-                                        <p className="mt-2 text-xs text-[#067647] dark:text-emerald-400">Live from ERP database</p>
-                                    </div>
-                                ))
-                            ) : role === 'hr' && dashboardData ? (
-                                <>
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                WORKFORCE ROSTER
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:text-blue-400">
-                                                <UsersRound className="size-4" />
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.workforceRoster}
-                                        </p>
-                                        <p className="mt-2 text-xs text-[#067647] dark:text-emerald-400">Live from ERP database</p>
-                                    </div>
-
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                FIELD READINESS
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#f4f3ff] text-[#6938ef] dark:bg-gray-800 dark:text-purple-400">
-                                                <MapPinned className="size-4" />
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.fieldReadiness} Assigned
-                                        </p>
-                                        <p className="mt-2 text-xs text-[#175cd3] dark:text-blue-400">Zones & depots active</p>
-                                    </div>
-
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                ATTENDANCE SUMMARY
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#ecfdf3] text-[#067647] dark:bg-gray-800 dark:text-emerald-400">
-                                                <UserCheck className="size-4" />
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.attendanceSummary?.present ?? 0} Present
                                         </p>
                                         <p className="text-xs text-[#667085] dark:text-gray-400">
                                             {dashboardData.myTimeClock.shift_type
-                                                ? `Scheduled: ${dashboardData.myTimeClock.shift_type.replace('_', ' ')} shift · `
+                                                ? 'Scheduled: ' + dashboardData.myTimeClock.shift_type.replace('_', ' ') + ' shift · '
                                                 : ''}
                                             {dashboardData.myTimeClock.clock_in
                                                 ? dashboardData.myTimeClock.clock_out
-                                                    ? `Clocked in at ${dashboardData.myTimeClock.clock_in} · Clocked out at ${dashboardData.myTimeClock.clock_out}`
-                                                    : `Clocked in at ${dashboardData.myTimeClock.clock_in}`
+                                                    ? 'Clocked in at ' + dashboardData.myTimeClock.clock_in + ' · Clocked out at ' + dashboardData.myTimeClock.clock_out
+                                                    : 'Clocked in at ' + dashboardData.myTimeClock.clock_in
                                                 : 'Not clocked in yet for today'}
                                         </p>
                                     </div>
@@ -1033,6 +983,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                             { label: 'Active employees', value: activeEmployeeCount.toLocaleString() },
                                             { label: 'Field assigned', value: dashboardData.metrics.fieldReadiness.toLocaleString() },
                                             { label: 'Open actions', value: dashboardData.metrics.openStaffingActions.toLocaleString() },
+                                            { label: 'No-photo check-ins', value: (dashboardData.metrics.noPhotoCheckIns ?? 0).toLocaleString() },
                                         ].map((indicator) => (
                                             <div key={indicator.label} className="rounded-md bg-[#f9fafb] p-3 dark:bg-gray-800/60">
                                                 <p className="text-xs text-[#667085] dark:text-gray-400">{indicator.label}</p>
@@ -1041,12 +992,35 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                         ))}
                                     </div>
                                 </article>
+                                <article className="col-span-full rounded-lg border border-[#fedf89] bg-[#fffcf5] p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-amber-900 dark:bg-gray-900">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Check-ins missing a photo</h2>
+                                            <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Employees are present; ask them to add a photo from My Attendance.</p>
+                                        </div>
+                                        <span className="rounded-full bg-[#fffaeb] px-2.5 py-1 text-xs font-semibold text-[#b54708] dark:bg-amber-950 dark:text-amber-300">
+                                            {dashboardData.metrics.noPhotoCheckIns ?? 0} flagged
+                                        </span>
+                                    </div>
+                                    {(dashboardData.employeesWithoutAttendancePhoto ?? []).length > 0 ? (
+                                        <ul className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                                            {dashboardData.employeesWithoutAttendancePhoto?.map((employee) => (
+                                                <li key={employee.id} className="flex items-center justify-between gap-3 rounded-md border border-[#fedf89] bg-white px-3 py-2.5 text-xs dark:border-amber-900 dark:bg-gray-800">
+                                                    <span className="min-w-0">
+                                                        <span className="block truncate font-semibold text-[#344054] dark:text-gray-200">{employee.employee_name}</span>
+                                                        <span className="mt-1 block truncate text-[#667085] dark:text-gray-400">{employee.employee_code} · {employee.department || 'Unassigned'}</span>
+                                                    </span>
+                                                    <span className="shrink-0 text-[#b54708] dark:text-amber-300">{employee.clock_in}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    ) : (
+                                        <p className="mt-4 rounded-md border border-dashed border-[#d0d5dd] bg-white p-4 text-center text-xs text-[#667085] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400">All recorded check-ins have a photo.</p>
+                                    )}
+                                </article>
                             </section>
                         )}
 
-                        <div className="mt-6">
-                            <PowerBiReport title={`${content.title} analytics`} />
-                        </div>
                         <RoleCharts role={role} data={dashboardData} />
 
                         {role === 'inventory' && dashboardData?.monthlyDemand && (
@@ -1122,6 +1096,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                     </div>
                                 </section>
                             </div>
+                        )}
                         {role === 'subsidy' && dashboardData?.newRegisteredFarmers && (
                             <section className="mt-6 rounded-lg border border-[#b2ddff] bg-white p-5 shadow-sm dark:border-blue-900 dark:bg-gray-900">
                                 <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">

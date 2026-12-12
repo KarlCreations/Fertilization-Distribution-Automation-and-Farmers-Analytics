@@ -91,6 +91,8 @@ test('users without an access role are sent to profile settings after login', fu
         'email' => $user->email,
         'password' => 'password',
     ])->assertRedirect(route('profile.edit', absolute: false));
+});
+
 test('inventory users fall back to their role dashboard when their saved dashboard is unavailable', function () {
     $user = User::factory()->create([
         'role' => 'inventory',

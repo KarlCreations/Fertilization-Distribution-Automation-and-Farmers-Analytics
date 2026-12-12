@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\CommodityController;
 use App\Http\Controllers\DisbursementController;
+use App\Http\Controllers\EmployeeAttendanceController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\FarmerController;
 use App\Http\Controllers\FarmerQuotaController;
@@ -38,6 +39,10 @@ use Inertia\Response;
 Route::get('hr-login', [HrAuthController::class, 'create'])->name('hr-login');
 
 Route::middleware(['auth'])->group(function () {
+    Route::get('employee/attendance/check-in', [EmployeeAttendanceController::class, 'create'])->name('employee.attendance.create');
+    Route::post('employee/attendance/clock', [EmployeeAttendanceController::class, 'clock'])->name('employee.attendance.clock');
+    Route::post('employee/attendance/check-in', [EmployeeAttendanceController::class, 'store'])->name('employee.attendance.store');
+    Route::get('employee/attendance/photos/{record}', [EmployeeAttendanceController::class, 'photo'])->name('employee.attendance.photo');
     Route::get('farmer-dashboard', function (Request $request, FarmerProfileService $farmerProfiles): Response|RedirectResponse {
         abort_unless($request->user()->role === 'farmer', 403);
         $farmerId = $request->user()->farmer_id;
@@ -923,7 +928,7 @@ Route::middleware(['auth'])->group(function () {
                 'stockOnHand' => DB::table('erp_stock_levels')
                     ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
                     ->where('erp_commodities.unit', 'MT')
-                    ->sum('erp_stock_levels.on_hand_qty'),
+                    ->sum('erp_stock_levels.on_hand_quantity'),
                 'reorderAlerts' => DB::table('erp_stock_levels')->where('status', 'reorder_due')->count(),
                 'batchCount' => DB::table('erp_stock_batches')->count(),
                 'depotCount' => DB::table('erp_depots')->count(),
@@ -945,13 +950,13 @@ Route::middleware(['auth'])->group(function () {
                     'erp_commodities.category',
                     'erp_commodities.unit',
                     'erp_depots.name as depot_name',
-                    'erp_stock_batches.lot_no',
+                    'erp_stock_batches.lot_number as lot_no',
                     'erp_stock_batches.supplier_name',
                     'erp_stock_batches.received_at',
                     'erp_stock_batches.expires_on',
-                    'erp_stock_levels.on_hand_qty',
-                    'erp_stock_levels.capacity_qty',
-                    'erp_stock_levels.reorder_point',
+                    'erp_stock_levels.on_hand_quantity as on_hand_qty',
+                    'erp_stock_levels.capacity_quantity as capacity_qty',
+                    'erp_stock_levels.reorder_threshold as reorder_point',
                     'erp_stock_levels.runway_days',
                     'erp_stock_levels.status',
                 ]),
@@ -965,7 +970,7 @@ Route::middleware(['auth'])->group(function () {
                 })
                 ->groupBy('erp_depots.id', 'erp_depots.name', 'erp_depots.capacity_mt')
                 ->orderBy('erp_depots.name')
-                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(CASE WHEN erp_commodities.id IS NOT NULL THEN erp_stock_levels.on_hand_qty ELSE 0 END), 0) as on_hand_qty')
+                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(CASE WHEN erp_commodities.id IS NOT NULL THEN erp_stock_levels.on_hand_quantity ELSE 0 END), 0) as on_hand_quantity')
                 ->get()
                 ->map(fn (object $depot): array => [
                     'id' => (int) $depot->id,
@@ -1007,9 +1012,10 @@ Route::middleware(['auth'])->group(function () {
                     'erp_audit_events.target_id',
                     'users.name as user_name',
                 ]),
-            'commodities' => DB::table('erp_commodities')->orderBy('name')->get(['id', 'name', 'sku', 'category', 'unit']),
-            'batches' => DB::table('erp_stock_batches')->orderByDesc('id')->get(['id', 'lot_no', 'commodity_id']),
-            'commodities' => DB::table('erp_commodities')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']),
+            'commodities' => DB::table('erp_commodities')
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'sku', 'category', 'unit']),
             'commodityRecords' => DB::table('erp_commodities')
                 ->orderBy('name')
                 ->get(['id', 'sku', 'name', 'category', 'grade', 'unit', 'is_hazardous', 'is_active'])
@@ -1018,7 +1024,9 @@ Route::middleware(['auth'])->group(function () {
                     'approval_status' => $commodity->is_active ? 'Approved' : 'Pending approval',
                 ])
                 ->all(),
-            'batches' => DB::table('erp_stock_batches')->orderByDesc('id')->get(['id', 'lot_number', 'commodity_id']),
+            'batches' => DB::table('erp_stock_batches')
+                ->orderByDesc('id')
+                ->get(['id', 'lot_number as lot_no', 'commodity_id']),
         ]);
     })->middleware('role:executive,manager,admin,operations_director,inventory,inventory_staff,subsidy,subsidy_staff,field_operations,field_operations_staff,sales,sales_staff')->name('inventory-warehouses');
 

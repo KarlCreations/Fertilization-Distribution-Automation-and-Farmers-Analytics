@@ -1,10 +1,8 @@
 <?php
 
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia;
 
 test('guests are redirected to the login page from the hr workforce page', function () {
@@ -67,8 +65,7 @@ test('adding an existing user without an employee profile reuses that user accou
     ]);
 });
 
-test('new employee accounts receive a password setup link and no default workspace role', function () {
-    Notification::fake();
+test('new employee accounts receive the requested initial password and no default workspace role', function () {
     $this->actingAs(User::factory()->create(['role' => 'hr']));
 
     $this->post(route('hr.employees.store'), [
@@ -78,14 +75,12 @@ test('new employee accounts receive a password setup link and no default workspa
         'department' => 'Field Operations',
         'position' => 'Officer',
         'is_active' => true,
-    ])->assertSessionHas('success', 'Employee New Workforce Member added. A password setup link was sent to new.workforce@example.com; assign an access role before they use the system.');
+    ])->assertSessionHas('success', 'Employee New Workforce Member added with the initial password password123. Assign an access role before they use the system.');
 
     $employeeUser = User::where('email', 'new.workforce@example.com')->firstOrFail();
 
     expect($employeeUser->role)->toBeNull()
-        ->and(Hash::check('password123', $employeeUser->password))->toBeFalse();
-
-    Notification::assertSentTo($employeeUser, ResetPassword::class);
+        ->and(Hash::check('password123', $employeeUser->password))->toBeTrue();
 });
 
 test('shift scheduling rejects unsupported shift types', function () {
