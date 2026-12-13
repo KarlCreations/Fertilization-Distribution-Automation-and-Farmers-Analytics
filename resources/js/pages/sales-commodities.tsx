@@ -26,7 +26,7 @@ import WorkspaceHeader from '@/components/workspace-header';
 import { type SharedData } from '@/types';
 
 const metrics = [
-    { key: 'tradeVolume', label: 'Total trade volume (MT)', icon: ChartNoAxesCombined, tone: 'bg-[#eff8ff] text-[#175cd3]' },
+    { key: 'tradeVolume', label: 'Total trade volume (Kg equivalent)', icon: ChartNoAxesCombined, tone: 'bg-[#eff8ff] text-[#175cd3]' },
     { key: 'activeContracts', label: 'Active contracts', icon: Truck, tone: 'bg-[#ecfdf3] text-[#067647]' },
     { key: 'exportContracts', label: 'Export contracts', icon: Package, tone: 'bg-[#fff1f0] text-[#d92d20]' },
     { key: 'tradeValue', label: 'Committed trade value', icon: Landmark, tone: 'bg-[#f4f3ff] text-[#6938ef]' },
@@ -157,6 +157,7 @@ type Contract = {
     price_per_unit: number | null;
     commodity_id: number;
     commodity_name: string;
+    unit: string;
     grade: string | null;
 };
 
@@ -172,7 +173,7 @@ export default function SalesCommodities({
 }: {
     salesMetrics: Record<string, number>;
     contracts: Contract[];
-    commodities: { id: number; name: string; grade: string | null }[];
+    commodities: { id: number; name: string; grade: string | null; unit: string }[];
     commodityRecords: {
         id: number;
         sku: string;
@@ -226,7 +227,7 @@ export default function SalesCommodities({
     }, [contractPage, contractPageCount]);
 
     function exportContracts() {
-        const headers = ['Contract reference', 'Counterparty', 'Commodity', 'Grade', 'Type', 'Status', 'Volume (MT)', 'Price per MT'];
+        const headers = ['Contract reference', 'Counterparty', 'Commodity', 'Grade', 'Type', 'Status', 'Volume', 'Price per commodity unit', 'Unit'];
         const rows = filteredContracts.map((contract) => [
             contract.contract_ref,
             contract.counterparty ?? '',
@@ -236,6 +237,7 @@ export default function SalesCommodities({
             contract.status,
             contract.volume_quantity ?? 0,
             contract.price_per_unit ?? 0,
+            contract.unit,
         ]);
         const csv = [headers, ...rows].map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -357,12 +359,12 @@ export default function SalesCommodities({
                                 { name: 'counterparty', label: 'Counterparty' },
                                 {
                                     name: 'commodity_id',
-                                    label: 'Commodity',
+                                        label: 'Commodity',
                                     type: 'select',
                                     required: true,
                                     displayName: 'commodity_name',
                                     options: commodities.map((commodity) => ({
-                                        label: `${commodity.name}${commodity.grade ? ` · ${commodity.grade}` : ''}`,
+                                        label: `${commodity.name}${commodity.grade ? ` · ${commodity.grade}` : ''} · ${commodity.unit}`,
                                         value: commodity.id,
                                     })),
                                 },
@@ -383,8 +385,8 @@ export default function SalesCommodities({
                                     required: true,
                                     options: ['draft', 'active', 'completed', 'cancelled'].map((status) => ({ label: status, value: status })),
                                 },
-                                { name: 'volume_quantity', label: 'Volume (MT)', type: 'number' },
-                                { name: 'price_per_unit', label: 'Price per MT', type: 'number' },
+                                { name: 'volume_quantity', label: 'Volume (commodity unit)', type: 'number' },
+                                { name: 'price_per_unit', label: 'Price per commodity unit', type: 'number' },
                             ]}
                         />
                         <CrudManager
@@ -399,7 +401,7 @@ export default function SalesCommodities({
                                 { name: 'name', label: 'Commodity name', required: true },
                                 { name: 'category', label: 'Category', type: 'select', required: true, readOnlyOnEdit: true, options: [{ label: 'Sugar product', value: 'sugar_product' }, { label: 'Fertilizer', value: 'fertilizer' }] },
                                 { name: 'grade', label: 'Grade' },
-                                { name: 'unit', label: 'Unit', required: true },
+                                { name: 'unit', label: 'Unit', type: 'select', required: true, options: [{ label: 'Kilograms (Kg)', value: 'Kg' }] },
                                 { name: 'is_hazardous', label: 'Hazardous material', type: 'checkbox' },
                                 { name: 'is_active', label: 'Active / available for use', type: 'checkbox' },
                                 { name: 'approval_status', label: 'Approval status', readOnly: true, hideOnCreate: true },
@@ -493,8 +495,8 @@ export default function SalesCommodities({
                                                                 {contract.grade ? ` · ${contract.grade}` : ''}
                                                             </td>
                                                             <td className="px-5 py-4">
-                                                                {Number(contract.volume_quantity ?? 0).toLocaleString()} MT
-                                                                <br />${Number(contract.price_per_unit ?? 0).toLocaleString()} / MT
+                                                                {Number(contract.volume_quantity ?? 0).toLocaleString()} {contract.unit}
+                                                                <br />${Number(contract.price_per_unit ?? 0).toLocaleString()} / {contract.unit}
                                                             </td>
                                                             <td className="px-5 py-4 capitalize">{contract.status}</td>
                                                             <td className="px-5 py-4">

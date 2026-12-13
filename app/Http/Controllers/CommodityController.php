@@ -127,7 +127,7 @@ class CommodityController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'category' => ['required', Rule::in(['sugar_product', 'fertilizer'])],
             'grade' => ['nullable', 'string', 'max:100'],
-            'unit' => ['required', 'string', 'max:30'],
+            'unit' => ['required', Rule::in(['Kg'])],
             'is_hazardous' => ['required', 'boolean'],
             'is_active' => ['required', 'boolean'],
         ]);

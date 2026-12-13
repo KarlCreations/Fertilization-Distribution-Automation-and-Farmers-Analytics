@@ -15,6 +15,7 @@ use App\Http\Controllers\StockLevelController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\SystemAccessController;
 use App\Http\Controllers\TradeContractController;
+use App\Services\CommodityUnitConverter;
 use App\Services\FarmerProfileService;
 use App\Services\FinanceDashboardData;
 use App\Services\PowerBiService;
@@ -43,7 +44,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('employee/attendance/clock', [EmployeeAttendanceController::class, 'clock'])->name('employee.attendance.clock');
     Route::post('employee/attendance/check-in', [EmployeeAttendanceController::class, 'store'])->name('employee.attendance.store');
     Route::get('employee/attendance/photos/{record}', [EmployeeAttendanceController::class, 'photo'])->name('employee.attendance.photo');
-    Route::get('farmer-dashboard', function (Request $request, FarmerProfileService $farmerProfiles): Response|RedirectResponse {
+    Route::get('farmer-dashboard', function (Request $request, FarmerProfileService $farmerProfiles, CommodityUnitConverter $unitConverter): Response|RedirectResponse {
         abort_unless($request->user()->role === 'farmer', 403);
         $farmerId = $request->user()->farmer_id;
         abort_unless($farmerId, 403, 'Your account is not linked to a farmer profile.');
@@ -96,20 +97,27 @@ Route::middleware(['auth'])->group(function () {
             ]);
         }
 
-        $quotaTotals = DB::table('erp_farmer_quotas')->where('farmer_id', $farmerId)->selectRaw('COALESCE(SUM(allocated_quantity), 0) as allocated, COALESCE(SUM(disbursed_quantity), 0) as disbursed')->first();
+        $allocatedKgSql = $unitConverter->toKilogramsSql('erp_farmer_quotas.allocated_quantity', 'erp_commodities.unit');
+        $disbursedKgSql = $unitConverter->toKilogramsSql('erp_farmer_quotas.disbursed_quantity', 'erp_commodities.unit');
+        $quotaTotals = DB::table('erp_farmer_quotas')
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
+            ->where('farmer_id', $farmerId)
+            ->selectRaw("COALESCE(SUM({$allocatedKgSql}), 0) as allocated, COALESCE(SUM({$disbursedKgSql}), 0) as disbursed")
+            ->first();
         $quotas = DB::table('erp_farmer_quotas')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
-            ->join('erp_subsidy_cycles', 'erp_subsidy_cycles.id', '=', 'erp_farmer_quotas.subsidy_cycle_id')->where('farmer_id', $farmerId)->latest('erp_farmer_quotas.id')->limit(8)
-            ->get(['erp_farmer_quotas.id', 'erp_commodities.name as commodity_name', 'erp_subsidy_cycles.name as cycle_name', 'allocated_quantity', 'disbursed_quantity', 'erp_farmer_quotas.status']);
+            ->join('erp_subsidy_cycles', 'erp_subsidy_cycles.id', '=', 'erp_farmer_quotas.subsidy_cycle_id')->where('farmer_id', $farmerId)->latest('erp_farmer_quotas.id')
+            ->get(['erp_farmer_quotas.id', 'erp_commodities.name as commodity_name', 'erp_commodities.unit', 'erp_subsidy_cycles.name as cycle_name', 'allocated_quantity', 'disbursed_quantity', 'erp_farmer_quotas.status']);
         $allocated = (float) ($quotaTotals->allocated ?? 0);
         $disbursed = (float) ($quotaTotals->disbursed ?? 0);
+        $businessDate = CarbonImmutable::now('Asia/Manila')->toDateString();
         $offerings = DB::table('erp_subsidy_cycles')
             ->leftJoin('erp_commodities', 'erp_commodities.id', '=', 'erp_subsidy_cycles.commodity_id')
             ->whereIn('erp_subsidy_cycles.status', ['open', 'active'])
-            ->where(function ($query): void {
-                $query->whereNull('starts_on')->orWhereDate('starts_on', '<=', now());
+            ->where(function ($query) use ($businessDate): void {
+                $query->whereNull('starts_on')->orWhereDate('starts_on', '<=', $businessDate);
             })
-            ->where(function ($query): void {
-                $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', now());
+            ->where(function ($query) use ($businessDate): void {
+                $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', $businessDate);
             })
             ->where('erp_subsidy_cycles.available_qty', '>', 0)
             ->whereNotExists(function ($query) use ($farmerId): void {
@@ -120,8 +128,7 @@ Route::middleware(['auth'])->group(function () {
                     ->whereNotIn('erp_farmer_quotas.status', ['rejected']);
             })
             ->orderBy('erp_subsidy_cycles.ends_on')
-            ->limit(10)
-            ->get(['erp_subsidy_cycles.id', 'erp_subsidy_cycles.name', 'erp_subsidy_cycles.status', 'erp_subsidy_cycles.starts_on', 'erp_subsidy_cycles.ends_on', 'erp_subsidy_cycles.available_qty', 'erp_subsidy_cycles.commodity_id', 'erp_commodities.name as commodity_name']);
+            ->get(['erp_subsidy_cycles.id', 'erp_subsidy_cycles.name', 'erp_subsidy_cycles.status', 'erp_subsidy_cycles.starts_on', 'erp_subsidy_cycles.ends_on', 'erp_subsidy_cycles.available_qty', 'erp_subsidy_cycles.commodity_id', 'erp_commodities.name as commodity_name', 'erp_commodities.unit']);
 
         return Inertia::render('farmer-dashboard', compact('farmer', 'quotas', 'offerings', 'allocated', 'disbursed', 'municipalityOptions') + ['missingProfileFields' => []]);
     })->middleware('role:farmer')->name('farmer-dashboard');
@@ -181,8 +188,9 @@ Route::middleware(['auth'])->group(function () {
         $validated = $request->validate(['quantity' => ['required', 'numeric', 'min:1']]);
         $offering = DB::table('erp_subsidy_cycles')->where('id', $cycle)->first();
         abort_unless($offering && in_array($offering->status, ['open', 'active'], true), 404, 'Offering is not available.');
-        abort_unless(! $offering->starts_on || now()->greaterThanOrEqualTo($offering->starts_on), 422, 'Offering has not opened yet.');
-        abort_unless(! $offering->ends_on || now()->lessThanOrEqualTo($offering->ends_on), 422, 'Offering has closed.');
+        $businessDate = CarbonImmutable::now('Asia/Manila')->toDateString();
+        abort_unless(! $offering->starts_on || $businessDate >= $offering->starts_on, 422, 'Offering has not opened yet.');
+        abort_unless(! $offering->ends_on || $businessDate <= $offering->ends_on, 422, 'Offering has closed.');
         abort_unless((float) $validated['quantity'] <= (float) $offering->available_qty, 422, 'Requested quantity exceeds the available amount.');
         abort_if(DB::table('erp_farmer_quotas')->where('farmer_id', $request->user()->farmer_id)->where('subsidy_cycle_id', $cycle)->whereNotIn('status', ['rejected'])->exists(), 422, 'You already have a request for this offering.');
         abort_unless($offering->commodity_id, 422, 'This offering is not ready for requests.');
@@ -246,12 +254,16 @@ Route::middleware(['auth'])->group(function () {
         }
     })->middleware('role:executive,admin,operations_director,inventory,inventory_staff,sales,sales_staff,finance,finance_staff,hr,hr_employee,subsidy,subsidy_staff,field_operations,field_operations_staff')->name('power-bi.embed-config');
 
-    Route::get('dashboard', function () {
+    Route::get('dashboard', function (CommodityUnitConverter $unitConverter) {
+        $stockKilogramsSql = $unitConverter->toKilogramsSql('erp_stock_levels.on_hand_quantity', 'erp_commodities.unit');
+        $allocatedKilogramsSql = $unitConverter->toKilogramsSql('erp_farmer_quotas.allocated_quantity', 'erp_commodities.unit');
+        $disbursedKilogramsSql = $unitConverter->toKilogramsSql('erp_farmer_quotas.disbursed_quantity', 'erp_commodities.unit');
+
         return Inertia::render('dashboard', [
             'overviewMetrics' => [
                 'registeredFarmers' => DB::table('erp_farmers')->count(),
-                'inventoryOnHand' => DB::table('erp_stock_levels')->sum('on_hand_quantity'),
-                'distributionActivity' => DB::table('erp_farmer_quotas')->sum('disbursed_quantity'),
+                'inventoryOnHand' => DB::table('erp_stock_levels')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')->sum(DB::raw($stockKilogramsSql)),
+                'distributionActivity' => DB::table('erp_farmer_quotas')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')->sum(DB::raw($disbursedKilogramsSql)),
                 'tradeValue' => DB::table('erp_trade_contracts')->selectRaw('COALESCE(SUM(volume_quantity * price_per_unit), 0) AS total')->value('total'),
             ],
             'quotaLedger' => DB::table('erp_farmer_quotas')
@@ -264,6 +276,7 @@ Route::middleware(['auth'])->group(function () {
                     'erp_farmer_quotas.id',
                     'erp_farmers.full_name as farmer_name',
                     'erp_commodities.name as commodity_name',
+                    'erp_commodities.unit',
                     'erp_subsidy_cycles.name as cycle_name',
                     'erp_farmer_quotas.allocated_quantity',
                     'erp_farmer_quotas.disbursed_quantity',
@@ -272,7 +285,7 @@ Route::middleware(['auth'])->group(function () {
             'inventorySummary' => DB::table('erp_stock_levels')
                 ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
                 ->groupBy('erp_commodities.id', 'erp_commodities.name')
-                ->selectRaw('erp_commodities.name as name, SUM(erp_stock_levels.on_hand_quantity) as on_hand_quantity, SUM(erp_stock_levels.capacity_quantity) as capacity_quantity, MIN(erp_stock_levels.runway_days) as runway_days')
+                ->selectRaw('erp_commodities.name as name, erp_commodities.unit, SUM(erp_stock_levels.on_hand_quantity) as on_hand_quantity, SUM(erp_stock_levels.capacity_quantity) as capacity_quantity, MIN(erp_stock_levels.runway_days) as runway_days')
                 ->orderByDesc('on_hand_quantity')
                 ->limit(3)
                 ->get(),
@@ -280,7 +293,8 @@ Route::middleware(['auth'])->group(function () {
                 ->join('erp_farmers', 'erp_farmers.id', '=', 'erp_farmer_quotas.farmer_id')
                 ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
                 ->groupBy('erp_zones.id', 'erp_zones.name')
-                ->selectRaw("COALESCE(erp_zones.name, 'Unassigned') as zone_name, SUM(erp_farmer_quotas.allocated_quantity) as allocated_quantity, SUM(erp_farmer_quotas.disbursed_quantity) as disbursed_quantity")
+                ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
+                ->selectRaw("COALESCE(erp_zones.name, 'Unassigned') as zone_name, SUM({$allocatedKilogramsSql}) as allocated_quantity, SUM({$disbursedKilogramsSql}) as disbursed_quantity")
                 ->orderByDesc('allocated_quantity')
                 ->limit(6)
                 ->get(),
@@ -303,13 +317,14 @@ Route::middleware(['auth'])->group(function () {
                 ->merge(
                     DB::table('erp_farmer_quotas')
                         ->join('erp_farmers', 'erp_farmers.id', '=', 'erp_farmer_quotas.farmer_id')
+                        ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
                         ->whereColumn('erp_farmer_quotas.disbursed_quantity', '<', 'erp_farmer_quotas.allocated_quantity')
                         ->orderByDesc(DB::raw('erp_farmer_quotas.allocated_quantity - erp_farmer_quotas.disbursed_quantity'))
                         ->limit(3)
                         ->get()
                         ->map(fn (object $item): array => [
                             'title' => 'Pending farmer allocation',
-                            'detail' => $item->full_name.' has '.((float) $item->allocated_quantity - (float) $item->disbursed_quantity).' MT remaining',
+                            'detail' => $item->full_name.' has '.number_format((float) $item->allocated_quantity - (float) $item->disbursed_quantity, 2).' '.$item->unit.' remaining',
                             'tone' => 'warning',
                         ]),
                 )
@@ -323,9 +338,11 @@ Route::middleware(['auth'])->group(function () {
         ]);
     })->middleware('role:executive,manager,admin,operations_director')->name('dashboard');
 
-    Route::get('data-analytics', function () {
+    Route::get('data-analytics', function (CommodityUnitConverter $unitConverter) {
+        $salesKilogramsSql = $unitConverter->toKilogramsSql('erp_sales.quantity', 'erp_commodities.unit');
         $monthlySales = DB::table('erp_sales')
-            ->selectRaw("strftime('%Y-%m', sale_date) as period, SUM(total_amount) as revenue, SUM(quantity) as volume, COUNT(*) as transactions")
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_sales.commodity_id')
+            ->selectRaw("strftime('%Y-%m', erp_sales.sale_date) as period, SUM(erp_sales.total_amount) as revenue, SUM({$salesKilogramsSql}) as volume, COUNT(*) as transactions")
             ->groupBy('period')
             ->orderBy('period')
             ->get()
@@ -392,12 +409,23 @@ Route::middleware(['auth'])->group(function () {
             ];
         }
 
+        $stockKilogramsSql = $unitConverter->toKilogramsSql('erp_stock_levels.on_hand_quantity', 'erp_commodities.unit');
         $stock = DB::table('erp_stock_levels')
-            ->selectRaw('COUNT(*) as total, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) as alerts, SUM(on_hand_quantity) as on_hand', ['out_of_stock'])
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+            ->selectRaw("COUNT(*) as total, SUM(CASE WHEN erp_stock_levels.status = ? THEN 1 ELSE 0 END) as alerts, SUM({$stockKilogramsSql}) as on_hand", ['out_of_stock'])
             ->first();
 
-        $averageDailyVolume = (float) DB::table('erp_sales')->whereDate('sale_date', '>=', now()->subDays(30))->avg('quantity');
-        $quotaTotals = DB::table('erp_farmer_quotas')->selectRaw('COALESCE(SUM(allocated_quantity), 0) as allocated, COALESCE(SUM(disbursed_quantity), 0) as disbursed')->first();
+        $averageDailyVolume = (float) DB::table('erp_sales')
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_sales.commodity_id')
+            ->whereDate('erp_sales.sale_date', '>=', now()->subDays(30))
+            ->selectRaw("COALESCE(SUM({$salesKilogramsSql}), 0) / 30.0 as average_daily_quantity")
+            ->value('average_daily_quantity');
+        $allocatedKilogramsSql = $unitConverter->toKilogramsSql('erp_farmer_quotas.allocated_quantity', 'erp_commodities.unit');
+        $disbursedKilogramsSql = $unitConverter->toKilogramsSql('erp_farmer_quotas.disbursed_quantity', 'erp_commodities.unit');
+        $quotaTotals = DB::table('erp_farmer_quotas')
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
+            ->selectRaw("COALESCE(SUM({$allocatedKilogramsSql}), 0) as allocated, COALESCE(SUM({$disbursedKilogramsSql}), 0) as disbursed")
+            ->first();
         $paymentRisk = DB::table('erp_sales')->selectRaw("COUNT(*) as total, SUM(CASE WHEN payment_status != 'paid' THEN 1 ELSE 0 END) as unpaid, COALESCE(SUM(total_amount - paid_amount), 0) as outstanding")->first();
         $attendanceRisk = DB::table('erp_attendance_records')->selectRaw("COUNT(*) as total, SUM(CASE WHEN status IN ('absent', 'late') THEN 1 ELSE 0 END) as exceptions")->first();
         $pendingActivities = DB::table('erp_field_activities')->whereIn('status', ['pending', 'scheduled'])->count();
@@ -447,6 +475,19 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('farmer-management-dashboard', function (WorkspaceDashboardData $dashboardData, FarmerProfileService $farmerProfiles) {
         $data = $dashboardData->forRole('subsidy');
+        $data['dashboardData']['productTypes'] = DB::table('erp_commodities')
+            ->where('category', 'fertilizer')
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'category', 'grade', 'unit'])
+            ->map(fn (object $commodity): array => [
+                'id' => (int) $commodity->id,
+                'name' => $commodity->name,
+                'category' => $commodity->category,
+                'grade' => $commodity->grade,
+                'unit' => $commodity->unit,
+            ])
+            ->all();
         $data['newRegisteredFarmers'] = DB::table('erp_farmers')
             ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
             ->latest('erp_farmers.id')
@@ -497,6 +538,7 @@ Route::middleware(['auth'])->group(function () {
                     'erp_subsidy_cycles.name as cycle_name',
                     'erp_farmer_quotas.allocated_quantity',
                     'erp_farmer_quotas.disbursed_quantity',
+                    'erp_commodities.unit',
                 ]),
             'zoneSummary' => DB::table('erp_farmers')
                 ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
@@ -644,7 +686,7 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:hr,hr_employee')
         ->name('hr-dashboard');
 
-    Route::get('farmer-registry', function () {
+    Route::get('farmer-registry', function (CommodityUnitConverter $unitConverter) {
         $zoneNumberColumn = Schema::hasColumn('erp_zones', 'zone_number') ? 'zone_number' : 'zone_no';
         $cycleIdColumn = Schema::hasColumn('erp_farmer_quotas', 'subsidy_cycle_id') ? 'subsidy_cycle_id' : 'cycle_id';
         $allocatedQuantityColumn = Schema::hasColumn('erp_farmer_quotas', 'allocated_quantity') ? 'allocated_quantity' : 'allocated_qty';
@@ -657,6 +699,9 @@ Route::middleware(['auth'])->group(function () {
         if (Schema::hasColumn('erp_commodities', 'is_active')) {
             $commoditiesQuery->where('is_active', true);
         }
+
+        $allocatedKilogramsSql = $unitConverter->toKilogramsSql("erp_farmer_quotas.{$allocatedQuantityColumn}", 'erp_commodities.unit');
+        $disbursedKilogramsSql = $unitConverter->toKilogramsSql("erp_farmer_quotas.{$disbursedQuantityColumn}", 'erp_commodities.unit');
 
         return Inertia::render('farmer-registry', [
             'farmers' => DB::table('erp_farmers')
@@ -675,13 +720,13 @@ Route::middleware(['auth'])->group(function () {
                 ]),
             'zones' => DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->orderBy('zone_number')->get(['id', 'name']),
             'quotaFarmers' => DB::table('erp_farmers')->orderBy('full_name')->get(['id', 'full_name', 'national_id']),
-            'quotaCommodities' => $commoditiesQuery->get(['id', 'name', 'category', 'grade']),
+            'quotaCommodities' => $commoditiesQuery->get(['id', 'name', 'category', 'grade', 'unit']),
             'subsidyCycles' => DB::table('erp_subsidy_cycles')->orderByDesc('id')->get(['id', 'name']),
             'registryMetrics' => [
                 'registeredFarmers' => DB::table('erp_farmers')->count(),
-                'quotaDisbursed' => DB::table('erp_farmer_quotas')->sum($disbursedQuantityColumn),
+                'quotaDisbursed' => DB::table('erp_farmer_quotas')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')->sum(DB::raw($disbursedKilogramsSql)),
                 'activeQuotaRecords' => DB::table('erp_farmer_quotas')->count(),
-                'quotaAllocated' => DB::table('erp_farmer_quotas')->sum($allocatedQuantityColumn),
+                'quotaAllocated' => DB::table('erp_farmer_quotas')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')->sum(DB::raw($allocatedKilogramsSql)),
             ],
             'quotaLedger' => DB::table('erp_farmer_quotas')
                 ->join('erp_farmers', 'erp_farmers.id', '=', 'erp_farmer_quotas.farmer_id')
@@ -697,6 +742,7 @@ Route::middleware(['auth'])->group(function () {
                     'erp_farmers.full_name as farmer_name',
                     'erp_farmers.national_id',
                     'erp_commodities.name as commodity_name',
+                    'erp_commodities.unit',
                     'erp_subsidy_cycles.name as cycle_name',
                     'erp_farmer_quotas.'.$allocatedQuantityColumn.' as allocated_quantity',
                     'erp_farmer_quotas.'.$disbursedQuantityColumn.' as disbursed_quantity',
@@ -719,6 +765,7 @@ Route::middleware(['auth'])->group(function () {
             'erp_subsidy_cycles.status',
             $hasAvailableQuantity ? 'erp_subsidy_cycles.available_qty' : DB::raw('NULL as available_qty'),
             $hasOfferingCommodity ? 'erp_commodities.name as commodity_name' : DB::raw('NULL as commodity_name'),
+            $hasOfferingCommodity ? 'erp_commodities.unit' : DB::raw("'units' as unit"),
         ];
         $commoditiesQuery = DB::table('erp_commodities');
 
@@ -732,7 +779,7 @@ Route::middleware(['auth'])->group(function () {
 
         return Inertia::render('subsidy-allocations', [
             'allocations' => $allocationsQuery->get($allocationColumns),
-            'commodities' => $commoditiesQuery->orderBy('name')->get(['id', 'name', 'category', 'grade']),
+            'commodities' => $commoditiesQuery->orderBy('name')->get(['id', 'name', 'category', 'grade', 'unit']),
             'cycles' => DB::table('erp_subsidy_cycles')->orderByDesc('id')->get(['id', 'name', 'status']),
         ]);
     })->middleware('role:manager,subsidy,subsidy_staff')->name('subsidy-allocations');
@@ -915,7 +962,8 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:subsidy,subsidy_staff,field_operations')
         ->name('field-activities.edit-request.review');
 
-    Route::get('inventory-warehouses', function () {
+    Route::get('inventory-warehouses', function (CommodityUnitConverter $unitConverter) {
+        $stockInKilogramsSql = $unitConverter->toKilogramsSql('erp_stock_levels.on_hand_quantity', 'erp_commodities.unit');
         $inventoryMovements = DB::table('erp_audit_events')
             ->where('module', 'inventory')
             ->whereIn('action', ['received', 'outgoing_recorded'])
@@ -927,8 +975,8 @@ Route::middleware(['auth'])->group(function () {
             'inventoryMetrics' => [
                 'stockOnHand' => DB::table('erp_stock_levels')
                     ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
-                    ->where('erp_commodities.unit', 'MT')
-                    ->sum('erp_stock_levels.on_hand_quantity'),
+                    ->selectRaw("COALESCE(SUM({$stockInKilogramsSql}), 0) as stock_on_hand_kg")
+                    ->value('stock_on_hand_kg'),
                 'reorderAlerts' => DB::table('erp_stock_levels')->where('status', 'reorder_due')->count(),
                 'batchCount' => DB::table('erp_stock_batches')->count(),
                 'depotCount' => DB::table('erp_depots')->count(),
@@ -960,23 +1008,23 @@ Route::middleware(['auth'])->group(function () {
                     'erp_stock_levels.runway_days',
                     'erp_stock_levels.status',
                 ]),
-            'depots' => DB::table('erp_depots')->orderBy('name')->get(['id', 'name', 'capacity_mt']),
-            'zoneBoundaries' => DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->orderBy('zone_number')->get(['id', 'name']),
+            'depots' => DB::table('erp_depots')
+                ->join('erp_zones', 'erp_zones.id', '=', 'erp_depots.zone_id')
+                ->orderBy('erp_zones.zone_number')
+                ->orderBy('erp_depots.name')
+                ->get(['erp_depots.id', 'erp_depots.name', 'erp_zones.name as zone_name']),
             'depotUtilization' => DB::table('erp_depots')
                 ->leftJoin('erp_stock_levels', 'erp_stock_levels.depot_id', '=', 'erp_depots.id')
-                ->leftJoin('erp_commodities', function ($join): void {
-                    $join->on('erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
-                        ->where('erp_commodities.unit', '=', 'MT');
-                })
+                ->leftJoin('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
                 ->groupBy('erp_depots.id', 'erp_depots.name', 'erp_depots.capacity_mt')
                 ->orderBy('erp_depots.name')
-                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(CASE WHEN erp_commodities.id IS NOT NULL THEN erp_stock_levels.on_hand_quantity ELSE 0 END), 0) as on_hand_quantity')
+                ->selectRaw("erp_depots.id, erp_depots.name, erp_depots.capacity_mt * 1000.0 as capacity_kg, COALESCE(SUM(CASE WHEN erp_commodities.id IS NOT NULL THEN {$stockInKilogramsSql} ELSE 0 END), 0) as on_hand_kg")
                 ->get()
                 ->map(fn (object $depot): array => [
                     'id' => (int) $depot->id,
                     'name' => $depot->name,
-                    'capacity_mt' => $depot->capacity_mt === null ? null : (float) $depot->capacity_mt,
-                    'on_hand_quantity' => (float) $depot->on_hand_quantity,
+                    'capacity_kg' => $depot->capacity_kg === null ? null : (float) $depot->capacity_kg,
+                    'on_hand_kg' => (float) $depot->on_hand_kg,
                 ])
                 ->all(),
             'recentInventoryEvents' => DB::table('erp_audit_events')
@@ -1050,7 +1098,7 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:manager,admin,operations_director,finance,finance_staff')
         ->name('finance-disbursements.store');
 
-    Route::get('sales-commodities', function () {
+    Route::get('sales-commodities', function (CommodityUnitConverter $unitConverter) {
         $reorderRecommendations = DB::table('erp_stock_levels')
             ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
             ->join('erp_depots', 'erp_depots.id', '=', 'erp_stock_levels.depot_id')
@@ -1091,7 +1139,9 @@ Route::middleware(['auth'])->group(function () {
 
         return Inertia::render('sales-commodities', [
             'salesMetrics' => [
-                'tradeVolume' => DB::table('erp_trade_contracts')->sum('volume_quantity'),
+                'tradeVolume' => DB::table('erp_trade_contracts')
+                    ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_trade_contracts.commodity_id')
+                    ->sum(DB::raw($unitConverter->toKilogramsSql('erp_trade_contracts.volume_quantity', 'erp_commodities.unit'))),
                 'activeContracts' => DB::table('erp_trade_contracts')->where('status', 'active')->count(),
                 'exportContracts' => DB::table('erp_trade_contracts')->where('contract_type', 'export')->count(),
                 'tradeValue' => DB::table('erp_trade_contracts')->selectRaw('COALESCE(SUM(volume_quantity * price_per_unit), 0) AS total')->value('total'),
@@ -1109,8 +1159,9 @@ Route::middleware(['auth'])->group(function () {
                     'erp_trade_contracts.price_per_unit',
                     'erp_commodities.name as commodity_name',
                     'erp_commodities.grade',
+                    'erp_commodities.unit',
                 ]),
-            'commodities' => DB::table('erp_commodities')->whereIn('category', ['sugar_product', 'fertilizer'])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'grade']),
+            'commodities' => DB::table('erp_commodities')->whereIn('category', ['sugar_product', 'fertilizer'])->where('is_active', true)->orderBy('name')->get(['id', 'name', 'grade', 'unit']),
             'commodityRecords' => DB::table('erp_commodities')->whereIn('category', ['sugar_product', 'fertilizer'])->orderBy('name')->get([
                 'id',
                 'sku',

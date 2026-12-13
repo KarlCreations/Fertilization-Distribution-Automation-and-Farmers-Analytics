@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CommodityUnitConverter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -9,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 
 class StockMovementController extends Controller
 {
-    public function transfer(Request $request): RedirectResponse
+    public function transfer(Request $request, CommodityUnitConverter $unitConverter): RedirectResponse
     {
         $data = $request->validate([
             'source_stock_level_id' => ['required', 'integer', 'exists:erp_stock_levels,id'],
@@ -62,14 +63,15 @@ class StockMovementController extends Controller
 
             $unit = (string) DB::table('erp_commodities')->where('id', $source->commodity_id)->value('unit');
 
-            if ($destination->capacity_mt !== null && strtoupper(trim($unit)) === 'MT') {
-                $depotQuantity = (float) DB::table('erp_stock_levels')
+            if ($destination->capacity_mt !== null) {
+                $depotQuantityKg = (float) DB::table('erp_stock_levels')
                     ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
                     ->where('erp_stock_levels.depot_id', $destination->id)
-                    ->whereRaw('UPPER(erp_commodities.unit) = ?', ['MT'])
-                    ->sum('erp_stock_levels.on_hand_quantity');
+                    ->selectRaw('COALESCE(SUM('.$unitConverter->toKilogramsSql('erp_stock_levels.on_hand_quantity', 'erp_commodities.unit').'), 0) as total_kg')
+                    ->value('total_kg');
+                $quantityKg = $unitConverter->toKilograms($quantity, $unit);
 
-                if ($depotQuantity + $quantity > (float) $destination->capacity_mt) {
+                if ($depotQuantityKg + $quantityKg > (float) $destination->capacity_mt * 1000) {
                     throw ValidationException::withMessages(['quantity' => 'The transfer would exceed the destination depot capacity.']);
                 }
             }
@@ -112,6 +114,7 @@ class StockMovementController extends Controller
                 'destination_depot_id' => $destination->id,
                 'batch_id' => $source->batch_id,
                 'quantity' => $quantity,
+                'unit' => $unit,
             ], $now);
         });
 
@@ -138,6 +141,7 @@ class StockMovementController extends Controller
 
             $previousQuantity = (float) $stock->on_hand_quantity;
             $countedQuantity = (float) $data['counted_qty'];
+            $unit = (string) DB::table('erp_commodities')->where('id', $stock->commodity_id)->value('unit');
             $now = now();
 
             DB::table('erp_stock_levels')->where('id', $stock->id)->update([
@@ -150,6 +154,7 @@ class StockMovementController extends Controller
                 'previous_qty' => $previousQuantity,
                 'counted_qty' => $countedQuantity,
                 'variance_qty' => $countedQuantity - $previousQuantity,
+                'unit' => $unit,
                 'reason' => $data['reason'] ?? null,
             ], $now);
         });

@@ -47,9 +47,9 @@ type DashboardData = {
         id: number;
         commodity_id: number;
         commodity_name: string;
+        unit: string;
         category: string;
         grade: string | null;
-        unit: string;
         allocated_qty: number;
         disbursed_qty: number;
         remaining_qty: number;
@@ -174,7 +174,7 @@ const dashboardContent: Record<Role, { title: string; description: string; metri
     },
     sales: {
         title: 'Sales operations dashboard',
-        description: 'Track contracts, orders, commodity movement, and commercial activity as connected data becomes available.',
+        description: 'Track contracts, orders, commodity movement, and commercial activity from current ERP records.',
         metrics: ['Open contracts', 'Order pipeline', 'Shipments in transit', 'Trade activity'],
         panels: ['Active commercial orders', 'Shipment execution', 'Market activity'],
     },
@@ -260,7 +260,7 @@ function RoleCharts({ role, data }: { role: Role; data?: DashboardData }) {
                     {role !== 'subsidy' && Array.from(metricGroups, ([unit, metrics]) => (
                         <DashboardChart key={unit} title={unit ? `Operational quantities (${unit})` : 'Operational counts'} description="Current dashboard indicators, grouped by measurement unit." unit={unit || undefined} series={[{ label: 'Value' }]} data={metrics} />
                     ))}
-                    {role === 'inventory' && <DashboardChart title="Fertilizer demand and available stock" description="Current month's demand compared with stock for the commodities listed in the demand summary." unit="units" series={[{ label: 'Demand' }, { label: 'On hand' }]} data={(data?.monthlyDemand ?? []).map((item) => ({ label: item.name, values: [Number(item.demandQuantity), Number(item.onHandQuantity)] }))} />}
+                    {role === 'inventory' && <DashboardChart title="Fertilizer demand and available stock" description="Current month's demand compared with stock; quantities are converted to kilograms equivalent." unit="Kg" series={[{ label: 'Demand' }, { label: 'On hand' }]} data={(data?.monthlyDemand ?? []).map((item) => ({ label: item.name, values: [Number(item.demandQuantity), Number(item.onHandQuantity)] }))} />}
                         
                     {role === 'subsidy' && <DashboardChart title="Product types by category" description="Commodity counts grouped by their recorded ERP category." series={[{ label: 'Product types' }]} data={Array.from(productCategories, ([label, value]) => ({ label, values: [value] }))} />}
                     {(role === 'field_operations' || role === 'inventory') && <DashboardChart title="Operational alerts" description="Number of alert notices displayed on this dashboard by severity." type="donut" series={[{ label: 'Alerts' }]} data={data?.alerts ? [
@@ -278,9 +278,9 @@ interface FinanceSnapshot {
     metrics: {
         contractValue: number;
         activeContracts: number;
-        allocatedMt: number;
-        disbursedMt: number;
-        remainingMt: number;
+        allocatedKg: number;
+        disbursedKg: number;
+        remainingKg: number;
         recordedSalesTotal: number;
         outstandingReceivables: number;
         outstandingSalesCount: number;
@@ -302,6 +302,7 @@ interface FinanceSnapshot {
         volume_quantity: number | string | null;
         counterparty: string | null;
         commodity_name: string;
+        unit: string;
         contract_value: number;
     }[];
     financeAuditEvents: {
@@ -369,7 +370,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                             aria-label="Finance notifications"
                             onClick={() =>
                                 setNotice(
-                                    `${financeData.financeAuditEvents.length} recent finance audit events. ${financeData.metrics.remainingMt.toLocaleString()} MT quota remains.`,
+                                    `${financeData.financeAuditEvents.length} recent finance audit events. ${financeData.metrics.remainingKg.toLocaleString()} Kg quota equivalent remains.`,
                                 )
                             }
                             className="flex size-9 items-center justify-center rounded-md text-[#475467] hover:bg-[#f2f4f7]"
@@ -381,7 +382,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                             aria-label="Finance dashboard help"
                             onClick={() =>
                                 setNotice(
-                                    'Contract value is volume × recorded price and has no currency specified. Quota figures are measured in MT.',
+                                    'Contract value is volume × recorded price and has no currency specified. Quota totals are shown as Kg equivalent.',
                                 )
                             }
                             className="hidden size-9 items-center justify-center rounded-md text-[#475467] hover:bg-[#f2f4f7] sm:flex"
@@ -463,11 +464,11 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                     `${number(financeData.metrics.outstandingSalesCount)} unpaid or partially paid sales`,
                                 ],
                                 ['Active contracts', String(financeData.metrics.activeContracts), 'ERP contract status'],
-                                ['Quota allocated', `${number(financeData.metrics.allocatedMt)} MT`, 'Farmer quota records'],
+                                ['Quota allocated (Kg equivalent)', `${number(financeData.metrics.allocatedKg)} Kg`, 'Farmer quota records'],
                                 [
                                     'Quota disbursed',
-                                    `${number(financeData.metrics.disbursedMt)} MT`,
-                                    `${number(financeData.metrics.remainingMt)} MT remaining`,
+                                    `${number(financeData.metrics.disbursedKg)} Kg`,
+                                    `${number(financeData.metrics.remainingKg)} Kg remaining`,
                                 ],
                             ].map(([label, value, detail]) => (
                                 <article
@@ -481,9 +482,9 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                             ))}
                         </section>
                         <section className="mt-6 grid gap-4 xl:grid-cols-2" aria-label="Finance charts">
-                            <DashboardChart title="Quota fulfillment" description="Total quota quantities across all farmer allocations." type="donut" unit="MT" series={[{ label: 'Quantity' }]} data={[
-                                { label: 'Disbursed', values: [Number(financeData.metrics.disbursedMt)] },
-                                { label: 'Remaining', values: [Number(financeData.metrics.remainingMt)] },
+                            <DashboardChart title="Quota fulfillment" description="Total quota quantities across all farmer allocations, shown as Kg equivalent." type="donut" unit="Kg" series={[{ label: 'Quantity' }]} data={[
+                                { label: 'Disbursed', values: [Number(financeData.metrics.disbursedKg)] },
+                                { label: 'Remaining', values: [Number(financeData.metrics.remainingKg)] },
                             ]} />
                             <DashboardChart title="Estimated contract value" description="Estimated volume multiplied by recorded unit price across the displayed contracts; this is not recognized revenue and currency is unspecified." series={[{ label: 'Estimated contract value' }]} data={filteredContracts.map((contract) => ({ label: contract.contract_ref, values: [Number(contract.contract_value)] }))} />
                         </section>
@@ -512,9 +513,9 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                                 <tr key={quota.id} className="border-t border-[#eaecf0] text-[#475467]">
                                                     <td className="px-4 py-3 font-medium text-[#101828]">{quota.farmer_name}</td>
                                                     <td className="px-4 py-3">{quota.commodity_name}</td>
-                                                    <td className="px-4 py-3">{number(Number(quota.allocated_quantity))} MT</td>
+                                                    <td className="px-4 py-3">{number(Number(quota.allocated_quantity))} {quota.unit}</td>
                                                     <td className="px-4 py-3">
-                                                        {number(Number(quota.allocated_quantity) - Number(quota.disbursed_quantity))} MT
+                                                        {number(Number(quota.allocated_quantity) - Number(quota.disbursed_quantity))} {quota.unit}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -551,7 +552,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                                     <td className="px-4 py-3">{contract.counterparty || 'Not specified'}</td>
                                                     <td className="px-4 py-3 capitalize">{contract.status}</td>
                                                     <td className="px-4 py-3">
-                                                        {contract.volume_quantity === null ? '—' : `${number(Number(contract.volume_quantity))} MT`}
+                                                        {contract.volume_quantity === null ? '—' : `${number(Number(contract.volume_quantity))} ${contract.unit}`}
                                                     </td>
                                                 </tr>
                                             ))}
@@ -612,7 +613,7 @@ function EmptyPanel({ title, icon: Icon }: { title: string; icon: typeof Databas
     );
 }
 
-export default function RoleDashboard({ role, dashboardData, financeData }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot }) {
+export default function RoleDashboard({ role, dashboardData, financeData, metrics: roleMetrics }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot; metrics?: Array<{ label: string; value: number | string }> }) {
     const { flash } = usePage<SharedData & { flash?: { success?: string; error?: string } }>().props;
     const content = dashboardContent[role];
     const attendanceSummary = dashboardData?.metrics?.attendanceSummary;
@@ -668,6 +669,12 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
             href: route('hr-attendance-leave', { tab: 'attendance' }),
         },
     ];
+    const metricCards = dashboardData?.customMetrics ?? roleMetrics?.map((metric) => normalizeMetric(metric.label, metric.value)) ?? (financeData ? [
+        { label: 'Recorded sales', value: financeData.metrics.recordedSalesTotal, suffix: 'PHP' },
+        { label: 'Disbursement queue', value: financeData.metrics.remainingKg, suffix: 'Kg' },
+        { label: 'Receivables', value: financeData.metrics.outstandingReceivables, suffix: 'PHP' },
+        { label: 'Finance events', value: financeData.financeAuditEvents.length, suffix: '' },
+    ] : []);
 
     const [showActionModal, setShowActionModal] = useState(false);
     const [reviewingLeaveId, setReviewingLeaveId] = useState<number | null>(null);
@@ -882,6 +889,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                             ) : (
                                 content.metrics.map((label, index) => {
                                     const Icon = metricIcons[index];
+                                    const metric = metricCards[index];
                                     return (
                                         <div
                                             key={label}
@@ -889,14 +897,14 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                         >
                                             <div className="flex items-start justify-between">
                                                 <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                    {label}
+                                                    {metric?.label ?? label}
                                                 </p>
                                                 <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:text-blue-400">
                                                     <Icon className="size-4" />
                                                 </span>
                                             </div>
-                                            <div className="mt-5 h-7 w-24 animate-pulse rounded bg-[#eef2f6] dark:bg-gray-800" />
-                                            <p className="mt-3 text-xs text-[#98a2b3] dark:text-gray-400">Awaiting data connection</p>
+                                            <p className="mt-5 text-2xl font-semibold text-[#101828] dark:text-white">{metric ? `${Number(metric.value).toLocaleString()}${metric.suffix ? ` ${metric.suffix}` : ''}` : '0'}</p>
+                                            <p className="mt-3 text-xs text-[#98a2b3] dark:text-gray-400">{metric?.label ? 'Current ERP data' : 'No matching records yet'}</p>
                                         </div>
                                     );
                                 })
@@ -1065,7 +1073,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                     <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">Read-only demand signal</span>
                                 </div>
                                 <div className="mt-4 grid gap-2 md:grid-cols-2">
-                                    {dashboardData.monthlyDemand.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2">No fertilizer demand recorded this month.</p> : dashboardData.monthlyDemand.map((item, index) => <div key={item.name} className="flex items-center gap-3 rounded-md bg-[#f9fafb] p-3 dark:bg-gray-800/60"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#eff4ff] text-xs font-semibold text-[#175cd3]">{index + 1}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[#344054] dark:text-gray-200">{item.name}</p><p className="mt-1 text-[11px] text-[#667085] dark:text-gray-400">{item.demandQuantity.toLocaleString()} units demanded · {item.onHandQuantity.toLocaleString()} on hand</p></div><span className={`shrink-0 text-[10px] font-semibold ${item.status === 'Reorder recommended' ? 'text-[#b54708]' : 'text-[#067647]'}`}>{item.status}</span></div>)}
+                                    {dashboardData.monthlyDemand.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2">No fertilizer demand recorded this month.</p> : dashboardData.monthlyDemand.map((item, index) => <div key={item.name} className="flex items-center gap-3 rounded-md bg-[#f9fafb] p-3 dark:bg-gray-800/60"><span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#eff4ff] text-xs font-semibold text-[#175cd3]">{index + 1}</span><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[#344054] dark:text-gray-200">{item.name}</p><p className="mt-1 text-[11px] text-[#667085] dark:text-gray-400">{item.demandQuantity.toLocaleString()} Kg equivalent demanded · {item.onHandQuantity.toLocaleString()} Kg equivalent on hand</p></div><span className={`shrink-0 text-[10px] font-semibold ${item.status === 'Reorder recommended' ? 'text-[#b54708]' : 'text-[#067647]'}`}>{item.status}</span></div>)}
                                 </div>
                             </section>
                         )}
@@ -1438,4 +1446,14 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
             )}
         </>
     );
+}
+
+function normalizeMetric(label: string, rawValue: number | string): { label: string; value: number; suffix: string } {
+    const match = String(rawValue).match(/^(-?[\d,.]+)\s*(.*)$/);
+
+    return {
+        label,
+        value: match ? Number(match[1].replaceAll(',', '')) : 0,
+        suffix: match?.[2] ?? '',
+    };
 }

@@ -30,6 +30,7 @@ type QuotaLedgerEntry = {
     id: number;
     farmer_name: string;
     commodity_name: string;
+    unit: string;
     cycle_name: string;
     allocated_quantity: number;
     disbursed_quantity: number;
@@ -292,7 +293,7 @@ export default function SubsidyDashboard({
                             <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
                                 <MetricCard
                                     label="Total Allocated"
-                                    value={`${subsidyMetrics.totalAllocated.toLocaleString()} MT`}
+                                    value={`${subsidyMetrics.totalAllocated.toLocaleString()} Kg`}
                                     icon={WalletCards}
                                     description="Total fertilizer allocation"
                                     tone="green"
@@ -300,7 +301,7 @@ export default function SubsidyDashboard({
 
                                 <MetricCard
                                     label="Total Disbursed"
-                                    value={`${subsidyMetrics.totalDisbursed.toLocaleString()} MT`}
+                                    value={`${subsidyMetrics.totalDisbursed.toLocaleString()} Kg`}
                                     icon={Leaf}
                                     description="Fertilizer already disbursed"
                                     tone="green"
@@ -308,7 +309,7 @@ export default function SubsidyDashboard({
 
                                 <MetricCard
                                     label="Remaining Quota"
-                                    value={`${remainingQuota.toLocaleString()} MT`}
+                                    value={`${remainingQuota.toLocaleString()} Kg`}
                                     icon={ClipboardList}
                                     description="Allocation still available"
                                     tone="amber"
@@ -336,7 +337,7 @@ export default function SubsidyDashboard({
                                     { label: 'Remaining', values: [Math.max(0, Number(remainingQuota))] },
                                 ]}
                                 series={[{ label: 'Fertilizer quantity' }]}
-                                unit="MT"
+                                unit="Kg"
                                 emptyMessage="No fertilizer quota has been allocated yet."
                             />
                         </section>
@@ -406,14 +407,14 @@ export default function SubsidyDashboard({
                                                         {Number(
                                                             entry.allocated_quantity,
                                                         ).toLocaleString()}{' '}
-                                                        MT
+                                                        {entry.unit}
                                                     </td>
 
                                                     <td className="px-5 py-4 font-bold text-[#176b45]">
                                                         {Number(
                                                             entry.disbursed_quantity,
                                                         ).toLocaleString()}{' '}
-                                                        MT
+                                                        {entry.unit}
                                                     </td>
                                                 </tr>
                                             ))}

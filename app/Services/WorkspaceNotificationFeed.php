@@ -162,8 +162,9 @@ class WorkspaceNotificationFeed
 
         if ($module === 'inventory' && $action === 'transferred' && is_array($details)) {
             return sprintf(
-                '%s MT moved from depot #%s to depot #%s.',
+                '%s %s moved from depot #%s to depot #%s.',
                 $details['quantity'] ?? '0',
+                $details['unit'] ?? 'units',
                 $details['source_depot_id'] ?? '—',
                 $details['destination_depot_id'] ?? '—',
             );
@@ -171,9 +172,11 @@ class WorkspaceNotificationFeed
 
         if ($module === 'inventory' && $action === 'reconciled' && is_array($details)) {
             return sprintf(
-                'Count adjusted from %s MT to %s MT.',
+                'Count adjusted from %s %s to %s %s.',
                 $details['previous_qty'] ?? '0',
+                $details['unit'] ?? 'units',
                 $details['counted_qty'] ?? '0',
+                $details['unit'] ?? 'units',
             );
         }
 

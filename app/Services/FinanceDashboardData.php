@@ -7,11 +7,13 @@ use Illuminate\Support\Facades\DB;
 
 class FinanceDashboardData
 {
+    public function __construct(private CommodityUnitConverter $unitConverter) {}
+
     /**
      * Return financial measures and the most recent ERP records used by both finance pages.
      *
      * @return array{
-     *     metrics: array{contractValue: float, activeContracts: int, allocatedMt: float, disbursedMt: float, remainingMt: float, salesRevenue: float, recordedSalesTotal: float, outstandingReceivables: float, outstandingSalesCount: int, totalExpenses: float, netPosition: float},
+     *     metrics: array{contractValue: float, activeContracts: int, allocatedKg: float, disbursedKg: float, remainingKg: float, salesRevenue: float, recordedSalesTotal: float, outstandingReceivables: float, outstandingSalesCount: int, totalExpenses: float, netPosition: float},
      *     quotaLedger: Collection,
      *     tradeContracts: Collection,
      *     financeAuditEvents: Collection, expenses: Collection
@@ -19,9 +21,12 @@ class FinanceDashboardData
      */
     public function snapshot(): array
     {
+        $allocatedKilogramsSql = $this->unitConverter->toKilogramsSql('erp_farmer_quotas.allocated_quantity', 'erp_commodities.unit');
+        $disbursedKilogramsSql = $this->unitConverter->toKilogramsSql('erp_farmer_quotas.disbursed_quantity', 'erp_commodities.unit');
         $quotaTotals = DB::table('erp_farmer_quotas')
-            ->selectRaw('COALESCE(SUM(allocated_quantity), 0) AS allocated_mt')
-            ->selectRaw('COALESCE(SUM(disbursed_quantity), 0) AS disbursed_mt')
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
+            ->selectRaw("COALESCE(SUM({$allocatedKilogramsSql}), 0) AS allocated_kg")
+            ->selectRaw("COALESCE(SUM({$disbursedKilogramsSql}), 0) AS disbursed_kg")
             ->first();
 
         $tradeTotals = DB::table('erp_trade_contracts')
@@ -41,16 +46,16 @@ class FinanceDashboardData
             ->first();
         $totalExpenses = (float) DB::table('erp_expenses')->sum('amount');
 
-        $allocatedMt = (float) $quotaTotals->allocated_mt;
-        $disbursedMt = (float) $quotaTotals->disbursed_mt;
+        $allocatedKg = (float) $quotaTotals->allocated_kg;
+        $disbursedKg = (float) $quotaTotals->disbursed_kg;
 
         return [
             'metrics' => [
                 'contractValue' => (float) $tradeTotals->contract_value,
                 'activeContracts' => (int) $tradeTotals->active_contracts,
-                'allocatedMt' => $allocatedMt,
-                'disbursedMt' => $disbursedMt,
-                'remainingMt' => $allocatedMt - $disbursedMt,
+                'allocatedKg' => $allocatedKg,
+                'disbursedKg' => $disbursedKg,
+                'remainingKg' => $allocatedKg - $disbursedKg,
                 'salesRevenue' => $salesRevenue,
                 'recordedSalesTotal' => $salesRevenue,
                 'outstandingReceivables' => (float) $outstandingSales->outstanding_receivables,
@@ -69,6 +74,7 @@ class FinanceDashboardData
                     'erp_farmer_quotas.id',
                     'erp_farmers.full_name AS farmer_name',
                     'erp_commodities.name AS commodity_name',
+                    'erp_commodities.unit',
                     'erp_subsidy_cycles.name AS cycle_name',
                     'erp_subsidy_cycles.fiscal_period',
                     'erp_zones.name AS zone_name',
@@ -88,6 +94,7 @@ class FinanceDashboardData
                     'erp_trade_contracts.price_per_unit',
                     'erp_trade_contracts.counterparty',
                     'erp_commodities.name AS commodity_name',
+                    'erp_commodities.unit',
                 ])
                 ->map(fn (object $contract): object => (object) [
                     ...((array) $contract),

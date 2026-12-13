@@ -173,6 +173,15 @@ type DepartmentSummary = {
 
 type EmployeeSortKey = 'name' | 'employee_code' | 'department' | 'position' | 'status';
 
+const departmentPositions: Record<string, string> = {
+    'HR & Workforce': 'HR Employee',
+    'Field Operations': 'Field Operations Staff',
+    'Inventory & Logistics': 'Inventory Staff',
+    'Sales & Trade': 'Sales Staff',
+    'Finance & Accounting': 'Finance Staff',
+    'Farmer Subsidies': 'Subsidy Staff',
+};
+
 type Depot = {
     id: number;
     name: string;
@@ -254,7 +263,7 @@ export default function HrWorkforce({
         name: '',
         email: '',
         department: 'Field Operations',
-        position: 'Field Officer',
+        position: 'Field Operations Staff',
         zone_id: '',
         depot_id: '',
         is_active: true as boolean,
@@ -322,10 +331,11 @@ export default function HrWorkforce({
     };
 
     const openEditModal = (emp: Employee) => {
+        const department = emp.department || 'Field Operations';
         setEditingEmployee(emp);
         setEditData({
-            department: emp.department || 'Field Operations',
-            position: emp.position || 'Staff',
+            department,
+            position: departmentPositions[department] ?? 'Field Operations Staff',
             zone_id: emp.zone_id ? String(emp.zone_id) : '',
             depot_id: emp.depot_id ? String(emp.depot_id) : '',
             is_active: emp.is_active,
@@ -1069,8 +1079,7 @@ export default function HrWorkforce({
                                     value={addData.department}
                                     onChange={(e) => {
                                         const department = e.target.value;
-                                        const defaultPosition: Record<string, string> = { 'HR & Workforce': 'HR Staff', 'Field Operations': 'Field Officer', 'Inventory & Logistics': 'Inventory Staff', 'Sales & Trade': 'Sales Staff', 'Finance & Accounting': 'Finance Staff', 'Farmer Subsidies': 'Subsidy Staff' };
-                                        setAddData((current) => ({ ...current, department, position: defaultPosition[department] }));
+                                        setAddData((current) => ({ ...current, department, position: departmentPositions[department] }));
                                     }}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 >
@@ -1081,18 +1090,17 @@ export default function HrWorkforce({
                                     <option value="Finance & Accounting">Finance & Accounting</option>
                                     <option value="Farmer Subsidies">Farmer Subsidies</option>
                                 </select>
+                                {addErrors.department && <p className="mt-1 text-xs text-red-600">{addErrors.department}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Position / Role</label>
-                                <select
-                                    required
+                                <input
+                                    type="text"
                                     value={addData.position}
-                                    onChange={(e) => setAddData('position', e.target.value)}
-                                    className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
-                                >
-                                    <option>{addData.department === 'HR & Workforce' ? 'HR Staff' : addData.department === 'Field Operations' ? 'Field Officer' : addData.department === 'Inventory & Logistics' ? 'Inventory Staff' : addData.department === 'Sales & Trade' ? 'Sales Staff' : addData.department === 'Finance & Accounting' ? 'Finance Staff' : 'Subsidy Staff'}</option>
-                                    <option>{addData.department === 'HR & Workforce' ? 'HR Supervisor' : addData.department === 'Field Operations' ? 'Field Supervisor' : addData.department === 'Inventory & Logistics' ? 'Inventory Supervisor' : addData.department === 'Sales & Trade' ? 'Sales Supervisor' : addData.department === 'Finance & Accounting' ? 'Finance Supervisor' : 'Subsidy Supervisor'}</option>
-                                </select>
+                                    readOnly
+                                    className="mt-1 w-full rounded-md border border-[#d0d5dd] bg-[#f9fafb] p-2 text-xs text-[#667085] outline-none"
+                                />
+                                {addErrors.position && <p className="mt-1 text-xs text-red-600">{addErrors.position}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054]">Assign Zone</label>
@@ -1177,8 +1185,7 @@ export default function HrWorkforce({
                                     value={editData.department}
                                     onChange={(e) => {
                                         const department = e.target.value;
-                                        const defaults: Record<string, string> = { 'HR & Workforce': 'HR Staff', 'Field Operations': 'Field Officer', 'Inventory & Logistics': 'Inventory Staff', 'Sales & Trade': 'Sales Staff', 'Finance & Accounting': 'Finance Staff', 'Farmer Subsidies': 'Subsidy Staff' };
-                                        setEditData((current) => ({ ...current, department, position: defaults[department] }));
+                                        setEditData((current) => ({ ...current, department, position: departmentPositions[department] }));
                                     }}
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
                                 >
@@ -1187,14 +1194,13 @@ export default function HrWorkforce({
                                 {editErrors.department && <p className="mt-1 text-xs text-red-600">{editErrors.department}</p>}
                             </div>
                             <div>
-                                <label className="block text-xs font-semibold text-[#344054]">Position</label>
-                                <select
+                                <label className="block text-xs font-semibold text-[#344054]">Position / Role</label>
+                                <input
+                                    type="text"
                                     value={editData.position}
-                                    onChange={(e) => setEditData('position', e.target.value)}
-                                    className="mt-1 w-full rounded-md border border-[#d0d5dd] p-2 text-xs outline-none focus:border-[#175cd3]"
-                                >
-                                    {[editData.department === 'HR & Workforce' ? 'HR Staff' : editData.department === 'Field Operations' ? 'Field Officer' : editData.department === 'Inventory & Logistics' ? 'Inventory Staff' : editData.department === 'Sales & Trade' ? 'Sales Staff' : editData.department === 'Finance & Accounting' ? 'Finance Staff' : 'Subsidy Staff', editData.department === 'HR & Workforce' ? 'HR Supervisor' : editData.department === 'Field Operations' ? 'Field Supervisor' : editData.department === 'Inventory & Logistics' ? 'Inventory Supervisor' : editData.department === 'Sales & Trade' ? 'Sales Supervisor' : editData.department === 'Finance & Accounting' ? 'Finance Supervisor' : 'Subsidy Supervisor'].map((position) => <option key={position}>{position}</option>)}
-                                </select>
+                                    readOnly
+                                    className="mt-1 w-full rounded-md border border-[#d0d5dd] bg-[#f9fafb] p-2 text-xs text-[#667085] outline-none"
+                                />
                                 {editErrors.position && <p className="mt-1 text-xs text-red-600">{editErrors.position}</p>}
                             </div>
                             <div>

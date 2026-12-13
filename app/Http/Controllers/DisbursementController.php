@@ -24,7 +24,7 @@ class DisbursementController extends Controller
                 ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
                 ->where('erp_farmer_quotas.id', $id)
                 ->lockForUpdate()
-                ->first(['erp_farmer_quotas.*', 'erp_commodities.name as commodity_name']);
+                ->first(['erp_farmer_quotas.*', 'erp_commodities.name as commodity_name', 'erp_commodities.unit']);
 
             if (! $quota) {
                 throw ValidationException::withMessages([
@@ -39,8 +39,9 @@ class DisbursementController extends Controller
             if ($quantity > $remaining) {
                 throw ValidationException::withMessages([
                     'quantity' => sprintf(
-                        'You can only disburse up to %.2f MT for this allocation.',
-                        max(0, $remaining)
+                        'You can only disburse up to %.2f %s for this allocation.',
+                        max(0, $remaining),
+                        $quota->unit,
                     ),
                 ]);
             }

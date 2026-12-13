@@ -18,31 +18,12 @@ class HrOperationsSeeder extends Seeder
 
         $now = now();
 
-        // 1. Ensure zones & depots exist
-        $zones = DB::table('erp_zones')->get();
-        if ($zones->isEmpty()) {
-            $regionId = DB::table('erp_regions')->insertGetId(['code' => 'REG-NORTH', 'name' => 'Northern Operations', 'created_at' => $now, 'updated_at' => $now]);
-            for ($i = 1; $i <= 5; $i++) {
-                $zoneId = DB::table('erp_zones')->insertGetId([
-                    'region_id' => $regionId,
-                    'zone_number' => $i,
-                    'name' => "Operational Zone {$i}",
-                    'zone_group' => $i % 2 === 0 ? 'River Delta' : 'Highlands',
-                ]);
-                DB::table('erp_depots')->insert([
-                    'zone_id' => $zoneId,
-                    'code' => sprintf('DEP-%02d', $i),
-                    'name' => "Operations Depot {$i}",
-                    'facility_type' => 'warehouse',
-                    'capacity_mt' => 5000,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ]);
-            }
-            $zones = DB::table('erp_zones')->get();
-        }
-
-        $depots = DB::table('erp_depots')->get();
+        $this->call(DavaoDelSurLocationsSeeder::class);
+        $zones = DB::table('erp_zones')
+            ->where('zone_group', 'Davao del Sur Municipality')
+            ->orderBy('zone_number')
+            ->get();
+        $depots = DB::table('erp_depots')->orderBy('code')->get();
 
         // 2. Seed realistic Employees
         $sampleEmployees = [
@@ -114,7 +95,7 @@ class HrOperationsSeeder extends Seeder
         // 4. Seed Staffing Actions
         DB::table('erp_staffing_actions')->truncate();
         $staffingActions = [
-            ['title' => 'Dispatch 4 Field Officers to Zone 1 Delta', 'action_type' => 'dispatch', 'status' => 'in_progress', 'details' => 'Urgent deployment for seasonal fertilizer allocation audit.'],
+            ['title' => 'Dispatch 4 Field Officers to Bansalan', 'action_type' => 'dispatch', 'status' => 'in_progress', 'details' => 'Urgent deployment for seasonal fertilizer allocation audit.'],
             ['title' => 'Transfer Depot Specialist to Depot 3', 'action_type' => 'transfer', 'status' => 'open', 'details' => 'Reassignment required to support increased inbound commodity volume.'],
             ['title' => 'Quarterly HR Compliance Audit', 'action_type' => 'compliance_check', 'status' => 'completed', 'details' => 'Safety certifications and worker identity checks verified.'],
             ['title' => 'Onboarding 2 Field Technicians', 'action_type' => 'onboarding', 'status' => 'in_progress', 'details' => 'Equipment issuance and zone orientation in progress.'],
@@ -135,8 +116,8 @@ class HrOperationsSeeder extends Seeder
         // 5. Seed HR Audit Events
         DB::table('erp_audit_events')->where('module', 'hr')->delete();
         $auditLogs = [
-            ['action' => 'EMPLOYEE_ROSTER_UPDATED', 'target_type' => 'Employee', 'target_id' => 'EMP-FLD-002', 'payload' => json_encode(['changed' => 'zone_assignment', 'to' => 'Operational Zone 1'])],
-            ['action' => 'SHIFT_SCHEDULE_CREATED', 'target_type' => 'Shift', 'target_id' => 'SHF-104', 'payload' => json_encode(['shift' => 'field_duty', 'zone' => 'Operational Zone 3'])],
+            ['action' => 'EMPLOYEE_ROSTER_UPDATED', 'target_type' => 'Employee', 'target_id' => 'EMP-FLD-002', 'payload' => json_encode(['changed' => 'zone_assignment', 'to' => 'Bansalan'])],
+            ['action' => 'SHIFT_SCHEDULE_CREATED', 'target_type' => 'Shift', 'target_id' => 'SHF-104', 'payload' => json_encode(['shift' => 'field_duty', 'zone' => 'Hagonoy'])],
             ['action' => 'COMPLIANCE_VERIFIED', 'target_type' => 'Audit', 'target_id' => 'CMP-2026-09', 'payload' => json_encode(['score' => '100%', 'status' => 'passed'])],
             ['action' => 'STAFFING_ACTION_OPENED', 'target_type' => 'StaffingAction', 'target_id' => 'STF-001', 'payload' => json_encode(['title' => 'Dispatch 4 Field Officers'])],
         ];

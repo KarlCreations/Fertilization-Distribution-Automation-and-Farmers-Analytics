@@ -1,7 +1,9 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
     CalendarDays,
+    Check,
+    ChevronDown,
     ClipboardCheck,
     ClipboardList,
     Plus,
@@ -83,6 +85,148 @@ function normalizeSearch(value: string | null | undefined): string {
     return (value ?? '').trim().toLowerCase();
 }
 
+type DropdownOption = {
+    value: string;
+    label: string;
+    detail?: string;
+};
+
+function SearchableDropdown({
+    id,
+    label,
+    placeholder,
+    searchPlaceholder,
+    emptyOptionLabel,
+    options,
+    value,
+    onChange,
+}: {
+    id: string;
+    label: string;
+    placeholder: string;
+    searchPlaceholder: string;
+    emptyOptionLabel: string;
+    options: DropdownOption[];
+    value: string;
+    onChange: (value: string) => void;
+}) {
+    const [query, setQuery] = useState('');
+    const [isOpen, setIsOpen] = useState(false);
+    const dropdownRef = useRef<HTMLDivElement>(null);
+    const selectedOption = options.find((option) => option.value === value);
+    const normalizedQuery = normalizeSearch(query);
+    const filteredOptions = options.filter((option) =>
+        normalizeSearch(`${option.label} ${option.detail ?? ''}`).includes(normalizedQuery),
+    );
+
+    useEffect(() => {
+        function closeWhenClickedOutside(event: PointerEvent) {
+            if (event.target instanceof Node && !dropdownRef.current?.contains(event.target)) {
+                setIsOpen(false);
+            }
+        }
+
+        function closeOnEscape(event: KeyboardEvent) {
+            if (event.key === 'Escape') {
+                setIsOpen(false);
+            }
+        }
+
+        document.addEventListener('pointerdown', closeWhenClickedOutside);
+        document.addEventListener('keydown', closeOnEscape);
+
+        return () => {
+            document.removeEventListener('pointerdown', closeWhenClickedOutside);
+            document.removeEventListener('keydown', closeOnEscape);
+        };
+    }, []);
+
+    function selectOption(nextValue: string) {
+        onChange(nextValue);
+        setQuery('');
+        setIsOpen(false);
+    }
+
+    return (
+        <div ref={dropdownRef} className="relative">
+            <button
+                type="button"
+                id={id}
+                aria-label={label}
+                aria-haspopup="listbox"
+                aria-expanded={isOpen}
+                aria-controls={`${id}-options-list`}
+                onClick={() => {
+                    setIsOpen((open) => !open);
+                    setQuery('');
+                }}
+                className={`${inputClass} flex items-center justify-between gap-2 text-left`}
+            >
+                <span className={selectedOption || !value ? '' : 'text-[#98a2b3]'}>
+                    {selectedOption?.label ?? (value ? placeholder : emptyOptionLabel)}
+                </span>
+                <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-[#667085] transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {isOpen && (
+                <div
+                    id={`${id}-options`}
+                    className="absolute top-full left-0 z-50 mt-1 w-full overflow-hidden rounded-lg border border-[#d0e0d5] bg-white shadow-lg"
+                >
+                    <div className="border-b border-[#eaecf0] p-2">
+                        <div className="relative">
+                            <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#98a2b3]" />
+                            <input
+                                type="search"
+                                aria-label={searchPlaceholder}
+                                autoFocus
+                                value={query}
+                                onChange={(event) => setQuery(event.target.value)}
+                                placeholder={searchPlaceholder}
+                                className="w-full rounded-md border border-[#d0e0d5] bg-white py-2 pr-3 pl-9 text-sm text-[#173b2b] outline-none focus:border-[#176b45] focus:ring-2 focus:ring-[#176b45]/10"
+                            />
+                        </div>
+                    </div>
+
+                    <div id={`${id}-options-list`} role="listbox" aria-label={`${label} options`} className="max-h-56 overflow-y-auto p-1">
+                        <button
+                            type="button"
+                            role="option"
+                            aria-selected={!value}
+                            onClick={() => selectOption('')}
+                            className="flex w-full cursor-pointer items-center justify-between rounded-md px-3 py-2 text-left text-sm text-[#475467] hover:bg-[#f2f7f3] focus:bg-[#f2f7f3] focus:outline-none"
+                        >
+                            <span>{emptyOptionLabel}</span>
+                            {!value && <Check aria-hidden="true" className="size-4 text-[#176b45]" />}
+                        </button>
+
+                        {filteredOptions.map((option) => (
+                            <button
+                                key={option.value}
+                                type="button"
+                                role="option"
+                                aria-selected={value === option.value}
+                                onClick={() => selectOption(option.value)}
+                                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm text-[#173b2b] hover:bg-[#f2f7f3] focus:bg-[#f2f7f3] focus:outline-none"
+                            >
+                                <span className="min-w-0">
+                                    <span className="block truncate">{option.label}</span>
+                                    {option.detail && <span className="mt-0.5 block truncate text-xs text-[#667085]">{option.detail}</span>}
+                                </span>
+                                {value === option.value && <Check aria-hidden="true" className="size-4 shrink-0 text-[#176b45]" />}
+                            </button>
+                        ))}
+
+                        {filteredOptions.length === 0 && (
+                            <p className="px-3 py-4 text-center text-xs text-[#667085]">No matching results.</p>
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function FieldActivities({
     activities,
     farmers,
@@ -97,7 +241,6 @@ export default function FieldActivities({
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
     const [activitiesPage, setActivitiesPage] = useState(1);
-    const [employeeSearch, setEmployeeSearch] = useState('');
     const [isRequestingEdit, setIsRequestingEdit] = useState(false);
     const [viewingActivity, setViewingActivity] = useState<Activity | null>(null);
     const [viewingRequest, setViewingRequest] = useState<EditRequest | null>(null);
@@ -227,7 +370,8 @@ export default function FieldActivities({
             return;
         }
 
-        updateForm.patch(`/field-activities/${editingActivity.id}`, {
+        updateForm.transform((data) => ({ ...data, _method: 'patch' }));
+        updateForm.post(`/field-activities/${editingActivity.id}`, {
             preserveScroll: true,
             forceFormData: true,
             onSuccess: resetUpdateModal,
@@ -277,11 +421,6 @@ export default function FieldActivities({
     const completedCount = activities.filter(
         (activity) => activity.status === 'completed',
     ).length;
-
-    const employeeQuery = normalizeSearch(employeeSearch);
-    const filteredEmployees = employees.filter((employee) =>
-        normalizeSearch(employee.name).includes(employeeQuery),
-    );
 
     const activityQuery = normalizeSearch(search);
     const filteredActivities = activities.filter((activity) => {
@@ -463,33 +602,24 @@ export default function FieldActivities({
                                 className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4"
                             >
                                 <div>
-                                    <label className="mb-1.5 block text-sm font-medium text-[#344054]">
+                                    <label htmlFor="schedule-farmer" className="mb-1.5 block text-sm font-medium text-[#344054]">
                                         Farmer *
                                     </label>
 
-                                    <select
-                                        required
+                                    <SearchableDropdown
+                                        id="schedule-farmer"
+                                        label="Farmer"
+                                        placeholder="Select farmer"
+                                        searchPlaceholder="Search farmers by name or ID..."
+                                        emptyOptionLabel="Select farmer"
+                                        options={farmers.map((farmer) => ({
+                                            value: String(farmer.id),
+                                            label: farmer.full_name,
+                                            detail: farmer.national_id,
+                                        }))}
                                         value={scheduleForm.data.farmer_id}
-                                        onChange={(e) =>
-                                            scheduleForm.setData(
-                                                'farmer_id',
-                                                e.target.value,
-                                            )
-                                        }
-                                        className={inputClass}
-                                    >
-                                        <option value="">Select farmer</option>
-
-                                        {farmers.map((farmer) => (
-                                            <option
-                                                key={farmer.id}
-                                                value={farmer.id}
-                                            >
-                                                {farmer.full_name} —{' '}
-                                                {farmer.national_id}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        onChange={(value) => scheduleForm.setData('farmer_id', value)}
+                                    />
 
                                     {scheduleForm.errors.farmer_id && (
                                         <p className="mt-1 text-xs text-red-600">
@@ -533,42 +663,24 @@ export default function FieldActivities({
                                 </div>
 
                                 <div>
-                                    <label className="mb-1.5 block text-sm font-medium text-[#344054]">
+                                    <label htmlFor="schedule-assigned-employee" className="mb-1.5 block text-sm font-medium text-[#344054]">
                                         Assigned Employee
                                     </label>
 
-                                    <input
-                                        type="search"
-                                        value={employeeSearch}
-                                        onChange={(e) => setEmployeeSearch(e.target.value)}
-                                        placeholder="Search Field Operations employees"
-                                        className={`${inputClass} mb-2`}
+                                    <SearchableDropdown
+                                        id="schedule-assigned-employee"
+                                        label="Assigned employee"
+                                        placeholder="Select an employee"
+                                        searchPlaceholder="Search employees by name..."
+                                        emptyOptionLabel="Unassigned"
+                                        options={employees.map((employee) => ({
+                                            value: String(employee.id),
+                                            label: employee.name,
+                                            detail: employee.is_active ? 'Active' : 'Inactive',
+                                        }))}
+                                        value={scheduleForm.data.assigned_employee_id}
+                                        onChange={(value) => scheduleForm.setData('assigned_employee_id', value)}
                                     />
-
-                                    <select
-                                        value={
-                                            scheduleForm.data
-                                                .assigned_employee_id
-                                        }
-                                        onChange={(e) =>
-                                            scheduleForm.setData(
-                                                'assigned_employee_id',
-                                                e.target.value,
-                                            )
-                                        }
-                                        className={inputClass}
-                                    >
-                                        <option value="">Unassigned</option>
-
-                                        {filteredEmployees.map((employee) => (
-                                            <option
-                                                key={employee.id}
-                                                value={employee.id}
-                                            >
-                                                {employee.name}{!employee.is_active ? ' (Inactive)' : ''}
-                                            </option>
-                                        ))}
-                                    </select>
 
                                     {scheduleForm.errors
                                         .assigned_employee_id && (
@@ -623,8 +735,8 @@ export default function FieldActivities({
 
                         <div className="flex items-center justify-between rounded-xl border border-[#dce8df] bg-white px-4 py-3 shadow-sm">
                             <div>
-                                <p className="text-sm font-semibold text-[#173b2b]">{canManageAssignments ? 'Assignment planning window' : 'My assignment window'}</p>
-                                <p className="text-xs text-[#667085]">{canManageAssignments ? 'Review and manage field assignments.' : 'Only assignments assigned to you are shown.'}</p>
+                                <p className="text-sm font-semibold text-[#173b2b]">{canManageAssignments ? 'Assignment planning window' : 'My field activities'}</p>
+                                <p className="text-xs text-[#667085]">{canManageAssignments ? 'Scheduled during this period, plus activities without a scheduled date.' : 'Your open and undated assignments stay visible; the selected period filters scheduled history.'}</p>
                             </div>
                             <div className="flex gap-2">
                                 {(['week', 'month'] as const).map((option) => <button key={option} type="button" onClick={() => changePeriod(option)} className={`rounded-md px-3 py-1.5 text-xs font-semibold capitalize ${period === option ? 'bg-[#176b45] text-white' : 'border border-[#d0e0d5] text-[#42624d]'}`}>{option}</button>)}
@@ -920,7 +1032,7 @@ export default function FieldActivities({
                         }
                     }}
                 >
-                    <div className="my-auto w-full max-w-lg rounded-2xl border border-[#dce8df] bg-white shadow-2xl">
+                    <div className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#dce8df] bg-white shadow-2xl">
                         <div className="flex items-center justify-between border-b border-[#e0ebe3] p-5">
                             <div>
                                 <h2 className="font-semibold text-[#173b2b]">
@@ -946,6 +1058,17 @@ export default function FieldActivities({
                             onSubmit={saveUpdate}
                             className="space-y-4 p-5"
                         >
+                            {Object.values(updateForm.errors).some(Boolean) && (
+                                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                                    <p className="font-semibold">The inspection could not be saved. Please correct these fields:</p>
+                                    <ul className="mt-1 list-inside list-disc">
+                                        {Object.entries(updateForm.errors).map(([field, message]) => message && (
+                                            <li key={field}>{field.replaceAll('_', ' ')}: {message}</li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
+
                             {!isRequestingEdit && <div>
                                 <label className="mb-1.5 block text-sm font-medium text-[#344054]">
                                     Status *
@@ -982,10 +1105,10 @@ export default function FieldActivities({
                                 <div className="grid gap-4 sm:grid-cols-2">
                                     <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Lot title</label><input value={updateForm.data.lot_title} onChange={(e) => updateForm.setData('lot_title', e.target.value)} className={inputClass} placeholder="e.g. North Field Lot A" />{updateForm.errors.lot_title && <p className="mt-1 text-xs text-red-600">{updateForm.errors.lot_title}</p>}</div>
                                     <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Crop type</label><input value={updateForm.data.crop_type} onChange={(e) => updateForm.setData('crop_type', e.target.value)} className={inputClass} placeholder="e.g. Sugarcane" />{updateForm.errors.crop_type && <p className="mt-1 text-xs text-red-600">{updateForm.errors.crop_type}</p>}</div>
-                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Farm area (hectares)</label><input type="number" min="0" step="0.01" value={updateForm.data.farm_area_hectares} onChange={(e) => updateForm.setData('farm_area_hectares', e.target.value)} className={inputClass} placeholder="0.00" /></div>
-                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Farm photo</label><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => updateForm.setData('farm_photo', e.target.files?.[0] ?? null)} className="w-full text-sm text-[#344054] file:mr-3 file:rounded-md file:border-0 file:bg-[#176b45] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white" /></div>
-                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Latitude</label><input type="number" min="-90" max="90" step="0.0000001" value={updateForm.data.farm_latitude} onChange={(e) => updateForm.setData('farm_latitude', e.target.value)} className={inputClass} placeholder="Optional GPS latitude" /></div>
-                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Longitude</label><input type="number" min="-180" max="180" step="0.0000001" value={updateForm.data.farm_longitude} onChange={(e) => updateForm.setData('farm_longitude', e.target.value)} className={inputClass} placeholder="Optional GPS longitude" /></div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Farm area (hectares)</label><input type="number" min="0" step="0.01" value={updateForm.data.farm_area_hectares} onChange={(e) => updateForm.setData('farm_area_hectares', e.target.value)} className={inputClass} placeholder="0.00" />{updateForm.errors.farm_area_hectares && <p className="mt-1 text-xs text-red-600">{updateForm.errors.farm_area_hectares}</p>}</div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Farm photo</label><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => updateForm.setData('farm_photo', e.target.files?.[0] ?? null)} className="w-full text-sm text-[#344054] file:mr-3 file:rounded-md file:border-0 file:bg-[#176b45] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white" />{updateForm.errors.farm_photo && <p className="mt-1 text-xs text-red-600">{updateForm.errors.farm_photo}</p>}</div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Latitude</label><input type="number" min="-90" max="90" step="0.0000001" value={updateForm.data.farm_latitude} onChange={(e) => updateForm.setData('farm_latitude', e.target.value)} className={inputClass} placeholder="Optional GPS latitude" />{updateForm.errors.farm_latitude && <p className="mt-1 text-xs text-red-600">{updateForm.errors.farm_latitude}</p>}</div>
+                                    <div><label className="mb-1.5 block text-sm font-medium text-[#344054]">Longitude</label><input type="number" min="-180" max="180" step="0.0000001" value={updateForm.data.farm_longitude} onChange={(e) => updateForm.setData('farm_longitude', e.target.value)} className={inputClass} placeholder="Optional GPS longitude" />{updateForm.errors.farm_longitude && <p className="mt-1 text-xs text-red-600">{updateForm.errors.farm_longitude}</p>}</div>
                                 </div>
                             </div>}
 

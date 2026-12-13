@@ -118,10 +118,12 @@ export default function InventoryAnalyticsCharts({
     records,
     trendRecords,
     periodLabel,
+    selectedDepotName,
 }: {
     records: InventoryRecord[];
     trendRecords: InventoryRecord[];
     periodLabel: string;
+    selectedDepotName: string;
 }) {
     const availableUnits = useMemo(
         () => Array.from(new Set(trendRecords.map((record) => record.unit || 'units'))).sort(),
@@ -149,7 +151,7 @@ export default function InventoryAnalyticsCharts({
 
     return (
         <section className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]" aria-label="Inventory charts">
-            <Panel title="Current stock by receipt month" icon={ChartNoAxesCombined}>
+            <Panel title={`Current stock by receipt month${selectedDepotName ? ` · ${selectedDepotName}` : ''}`} icon={ChartNoAxesCombined}>
                 <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                     <p className="max-w-xl text-xs leading-5 text-[#667085]">
                         Current balances grouped by batch received date over the last 12 months. This is a receipt-cohort view, not a historical balance snapshot.

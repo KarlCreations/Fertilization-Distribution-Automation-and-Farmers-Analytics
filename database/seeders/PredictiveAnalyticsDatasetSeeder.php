@@ -19,7 +19,38 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
             return;
         }
 
-        if (DB::table('erp_audit_events')->where('module', 'predictive_dataset')->exists()) {
+        $existingDataset = DB::table('erp_audit_events')
+            ->where('module', 'predictive_dataset')
+            ->first(['id', 'payload']);
+
+        if ($existingDataset !== null) {
+            $payload = json_decode($existingDataset->payload ?? '{}', true, 512, JSON_THROW_ON_ERROR);
+
+            if (($payload['mass_unit'] ?? null) !== 'Kg') {
+                DB::transaction(function () use ($existingDataset, $payload): void {
+                    DB::table('erp_sales')
+                        ->where('distributor', 'like', 'Regional distribution partner %')
+                        ->update([
+                            'quantity' => DB::raw('quantity * 1000'),
+                            'price_per_unit' => DB::raw('price_per_unit / 1000'),
+                        ]);
+                    DB::table('erp_trade_contracts')
+                        ->where('contract_ref', 'like', 'ANALYTICS-%')
+                        ->update([
+                            'volume_quantity' => DB::raw('volume_quantity * 1000'),
+                            'price_per_unit' => DB::raw('price_per_unit / 1000'),
+                        ]);
+                    DB::table('erp_audit_events')->where('id', $existingDataset->id)->update([
+                        'payload' => json_encode([...$payload, 'mass_unit' => 'Kg'], JSON_THROW_ON_ERROR),
+                        'updated_at' => now(),
+                    ]);
+                });
+
+                $this->command?->info('Existing predictive analytics records normalized to kilograms.');
+
+                return;
+            }
+
             $this->command?->info('Predictive analytics dataset already exists; no rows were added.');
 
             return;
@@ -50,8 +81,8 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
                 : 25;
 
             for ($record = 0; $record < 12; $record++) {
-                $quantity = round((18 + (($month * 7 + $record * 11) % 38)) * $seasonalFactor, 2);
-                $pricePerUnit = round(24500 + ($month * 42) + (($record % 4) * 175), 2);
+                $quantity = round((18 + (($month * 7 + $record * 11) % 38)) * $seasonalFactor * 1000, 2);
+                $pricePerUnit = round((24500 + ($month * 42) + (($record % 4) * 175)) / 1000, 3);
                 $totalAmount = round($quantity * $pricePerUnit, 2);
                 $paymentStatus = (($month + $record) % 5 === 0) ? 'pending' : 'paid';
                 $paidAmount = $paymentStatus === 'paid' ? $totalAmount : round($totalAmount * 0.45, 2);
@@ -113,8 +144,8 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
                 'commodity_id' => $commodityId,
                 'contract_type' => $month % 2 === 0 ? 'domestic' : 'export',
                 'status' => $month % 4 === 0 ? 'draft' : 'active',
-                'volume_quantity' => 180 + (($month * 37) % 140),
-                'price_per_unit' => 27500 + ($month * 325),
+                'volume_quantity' => (180 + (($month * 37) % 140)) * 1000,
+                'price_per_unit' => round((27500 + ($month * 325)) / 1000, 3),
                 'counterparty' => 'Regional sugar partner '.(($month % 6) + 1),
                 'created_by' => $userIds[$month % $userIds->count()],
                 'created_at' => $startMonth->addMonths($month)->addDays(3)->toDateTimeString(),
@@ -181,6 +212,7 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
                 'contracts' => count($contracts),
                 'attendance' => count($attendance),
                 'field_activities' => count($activities),
+                'mass_unit' => 'Kg',
             ], JSON_THROW_ON_ERROR),
             'created_at' => $now,
             'updated_at' => $now,
