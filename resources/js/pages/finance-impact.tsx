@@ -28,6 +28,7 @@ interface QuotaRecord {
     id: string | number;
     farmer_name: string;
     commodity_name: string;
+    unit: string;
     cycle_name: string;
     fiscal_period: string | null;
     zone_name: string | null;
@@ -44,6 +45,7 @@ interface TradeContract {
     price_per_unit: string | number | null;
     counterparty: string | null;
     commodity_name: string;
+    unit: string;
     contract_value: number;
 }
 
@@ -71,9 +73,9 @@ interface FinanceImpactProps {
     metrics: {
         contractValue: number;
         activeContracts: number;
-        allocatedMt: number;
-        disbursedMt: number;
-        remainingMt: number;
+        allocatedKg: number;
+        disbursedKg: number;
+        remainingKg: number;
         salesRevenue: number;
         totalExpenses: number;
         netPosition: number;
@@ -94,8 +96,8 @@ type ContractFilter = 'All contracts' | 'Active' | 'Draft';
 const financeMetrics = [
     { label: 'Recorded trade value', key: 'contractValue', icon: Landmark, tone: 'bg-[#eff8ff] text-[#175cd3]' },
     { label: 'Active trade contracts', key: 'activeContracts', icon: BriefcaseBusiness, tone: 'bg-[#f4f3ff] text-[#6938ef]' },
-    { label: 'Quota allocated (MT)', key: 'allocatedMt', icon: WalletCards, tone: 'bg-[#ecfdf3] text-[#067647]' },
-    { label: 'Quota disbursed (MT)', key: 'disbursedMt', icon: ReceiptText, tone: 'bg-[#fffaeb] text-[#b54708]' },
+    { label: 'Quota allocated (Kg equivalent)', key: 'allocatedKg', icon: WalletCards, tone: 'bg-[#ecfdf3] text-[#067647]' },
+    { label: 'Quota disbursed (Kg equivalent)', key: 'disbursedKg', icon: ReceiptText, tone: 'bg-[#fffaeb] text-[#b54708]' },
     { label: 'Sales revenue', key: 'salesRevenue', icon: CircleDollarSign, tone: 'bg-[#ecfdf3] text-[#067647]' },
     { label: 'Total expenses', key: 'totalExpenses', icon: ReceiptText, tone: 'bg-[#fff1f0] text-[#b42318]' },
     { label: 'Net position', key: 'netPosition', icon: Landmark, tone: 'bg-[#f4f3ff] text-[#6938ef]' },
@@ -211,12 +213,12 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
         return Array.from(counts, ([label, count]) => ({ label, values: [count] }));
     }, [filteredContracts]);
     const remainingQuota = selectedQuota ? Number(selectedQuota.allocated_quantity) - Number(selectedQuota.disbursed_quantity) : 0;
-    const disbursementRate = metrics.allocatedMt > 0 ? Math.min(100, (metrics.disbursedMt / metrics.allocatedMt) * 100) : 0;
+    const disbursementRate = metrics.allocatedKg > 0 ? Math.min(100, (metrics.disbursedKg / metrics.allocatedKg) * 100) : 0;
 
     const exportQuotaStatements = (filename: string) => {
         downloadCsv(
             filename,
-            ['Farmer', 'Commodity', 'Subsidy cycle', 'Zone', 'Allocated (MT)', 'Disbursed (MT)', 'Remaining (MT)'],
+            ['Farmer', 'Commodity', 'Subsidy cycle', 'Zone', 'Allocated', 'Disbursed', 'Remaining', 'Unit'],
             quotaLedger.map((quota) => [
                 quota.farmer_name,
                 quota.commodity_name,
@@ -225,6 +227,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                 quota.allocated_quantity,
                 quota.disbursed_quantity,
                 Number(quota.allocated_quantity) - Number(quota.disbursed_quantity),
+                quota.unit,
             ]),
         );
     };
@@ -353,7 +356,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                             ? formatNumber(metrics[key])
                                             : key === 'activeContracts'
                                               ? metrics[key]
-                                              : `${formatNumber(metrics[key])} MT`}
+                                              : `${formatNumber(metrics[key])} Kg`}
                                     </p>
                                     <p className="mt-4 text-xs text-[#667085]">
                                         {key === 'salesRevenue'
@@ -383,11 +386,11 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                 description="Overall disbursed and remaining fertilizer quota across all ERP records."
                                 type="donut"
                                 data={[
-                                    { label: 'Disbursed', values: [Number(metrics.disbursedMt)] },
-                                    { label: 'Remaining', values: [Math.max(0, Number(metrics.remainingMt))] },
+                                    { label: 'Disbursed', values: [Number(metrics.disbursedKg)] },
+                                    { label: 'Remaining', values: [Math.max(0, Number(metrics.remainingKg))] },
                                 ]}
                                 series={[{ label: 'Fertilizer quantity' }]}
-                                unit="MT"
+                                unit="Kg"
                                 emptyMessage="No fertilizer quota has been allocated yet."
                             />
                             <DashboardChart
@@ -445,7 +448,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                         </div>
                                         <div className="rounded-md bg-[#f5f8ff] p-4">
                                             <p className="text-xs text-[#667085]">Remaining quota</p>
-                                            <p className="mt-3 text-lg font-semibold text-[#101828]">{formatNumber(metrics.remainingMt)} MT</p>
+                                            <p className="mt-3 text-lg font-semibold text-[#101828]">{formatNumber(metrics.remainingKg)} Kg equivalent</p>
                                         </div>
                                     </div>
                                     <div className="px-5 pt-5 pb-5">
@@ -458,7 +461,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                                             <th className="px-4 py-3">Contract</th>
                                                             <th className="px-4 py-3">Counterparty / commodity</th>
                                                             <th className="px-4 py-3">Status</th>
-                                                            <th className="px-4 py-3">Volume (MT)</th>
+                                                            <th className="px-4 py-3">Volume</th>
                                                             <th className="px-4 py-3">Value (currency unspecified)</th>
                                                         </tr>
                                                     </thead>
@@ -471,7 +474,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                                                     <span className="block text-[#98a2b3]">{contract.commodity_name}</span>
                                                                 </td>
                                                                 <td className="px-4 py-3 capitalize">{contract.status}</td>
-                                                                <td className="px-4 py-3">{formatNumber(Number(contract.volume_quantity ?? 0))}</td>
+                                                                <td className="px-4 py-3">{formatNumber(Number(contract.volume_quantity ?? 0))} {contract.unit}</td>
                                                                 <td className="px-4 py-3">
                                                                     {contract.volume_quantity === null || contract.price_per_unit === null
                                                                         ? 'Not calculable'
@@ -495,7 +498,7 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                         <div>
                                             <p className="text-sm font-medium text-[#344054]">Source and calculation</p>
                                             <p className="mt-1 text-xs leading-5 text-[#667085]">
-                                                Trade value is volume × price per MT from recorded contracts; the ERP data does not specify a
+                                                Trade value is volume multiplied by price per commodity unit from recorded contracts; the ERP data does not specify a
                                                 currency.
                                             </p>
                                         </div>
@@ -546,9 +549,9 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                                 <tr>
                                                     <th className="px-5 py-3">Farmer</th>
                                                     <th className="px-5 py-3">Commodity / cycle</th>
-                                                    <th className="px-5 py-3">Allocated (MT)</th>
-                                                    <th className="px-5 py-3">Disbursed (MT)</th>
-                                                    <th className="px-5 py-3">Remaining (MT)</th>
+                                                    <th className="px-5 py-3">Allocated</th>
+                                                    <th className="px-5 py-3">Disbursed</th>
+                                                    <th className="px-5 py-3">Remaining</th>
                                                     <th className="px-5 py-3">Action</th>
                                                 </tr>
                                             </thead>
@@ -568,10 +571,10 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                                                     {quota.fiscal_period || quota.cycle_name}
                                                                 </span>
                                                             </td>
-                                                            <td className="px-5 py-4">{formatNumber(Number(quota.allocated_quantity))}</td>
-                                                            <td className="px-5 py-4">{formatNumber(Number(quota.disbursed_quantity))}</td>
+                                                            <td className="px-5 py-4">{formatNumber(Number(quota.allocated_quantity))} {quota.unit}</td>
+                                                            <td className="px-5 py-4">{formatNumber(Number(quota.disbursed_quantity))} {quota.unit}</td>
                                                             <td className="px-5 py-4">
-                                                                {formatNumber(Number(quota.allocated_quantity) - Number(quota.disbursed_quantity))}
+                                                                {formatNumber(Number(quota.allocated_quantity) - Number(quota.disbursed_quantity))} {quota.unit}
                                                             </td>
                                                             <td className="px-5 py-4">
                                                                 {!isExecutiveReadOnly && <button
@@ -609,10 +612,10 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                             <div className="h-full rounded-full bg-[#175cd3]" style={{ width: `${disbursementRate}%` }} />
                                         </div>
                                         <div className="mt-2 flex justify-between gap-2 text-[11px] text-[#667085]">
-                                            <span>{formatNumber(metrics.disbursedMt)} MT disbursed</span>
+                                            <span>{formatNumber(metrics.disbursedKg)} Kg equivalent disbursed</span>
                                             <span>{disbursementRate.toFixed(1)}%</span>
                                         </div>
-                                        <p className="mt-1 text-[11px] text-[#98a2b3]">{formatNumber(metrics.remainingMt)} MT remain allocated</p>
+                                        <p className="mt-1 text-[11px] text-[#98a2b3]">{formatNumber(metrics.remainingKg)} Kg equivalent remain allocated</p>
                                     </div>
                                 </Panel>
                                 <Panel title="Expense analysis" icon={ReceiptText}>
@@ -708,11 +711,11 @@ export default function FinanceImpact({ metrics, quotaLedger, tradeContracts, fi
                                 <p className="font-medium text-[#101828]">
                                     {selectedQuota.farmer_name} · {selectedQuota.commodity_name}
                                 </p>
-                                <p className="mt-1 text-xs">Remaining allocation: {formatNumber(remainingQuota)} MT</p>
+                            <p className="mt-1 text-xs">Remaining allocation: {formatNumber(remainingQuota)} {selectedQuota.unit}</p>
                             </div>
                         )}
                         <label className="grid gap-1.5 text-sm font-medium text-[#344054]">
-                            Quantity (MT)
+                            Quantity ({selectedQuota?.unit ?? 'units'})
                             <input
                                 required
                                 min="0.01"

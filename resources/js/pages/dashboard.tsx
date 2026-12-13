@@ -22,14 +22,14 @@ const metricDefinitions = [
         label: 'Inventory on hand',
         icon: Boxes,
         accent: 'text-[#0b6b4f] bg-[#ecfdf3]',
-        format: (value: number) => `${value.toLocaleString()} MT`,
+        format: (value: number) => `${value.toLocaleString()} Kg`,
     },
     {
         key: 'distributionActivity',
         label: 'Distribution activity',
         icon: Truck,
         accent: 'text-[#7f56d9] bg-[#f4f3ff]',
-        format: (value: number) => `${value.toLocaleString()} MT`,
+        format: (value: number) => `${value.toLocaleString()} Kg`,
     },
     {
         key: 'tradeValue',
@@ -66,12 +66,13 @@ type QuotaLedgerEntry = {
     id: number;
     farmer_name: string;
     commodity_name: string;
+    unit: string;
     cycle_name: string;
     allocated_quantity: number;
     disbursed_quantity: number;
 };
 
-type InventorySummary = { name: string; on_hand_quantity: number | string; capacity_quantity: number | string | null; runway_days: number | null };
+type InventorySummary = { name: string; unit: string; on_hand_quantity: number | string; capacity_quantity: number | string | null; runway_days: number | null };
 type ZoneFulfillment = { zone_name: string; allocated_quantity: number | string; disbursed_quantity: number | string };
 type OperationsAlert = { title: string; detail: string; tone: 'critical' | 'warning' };
 type OperationsAvailability = { label: string; value: number; detail: string };
@@ -194,14 +195,14 @@ export default function Dashboard({
                             <DashboardChart
                                 title="Inventory on hand"
                                 description="Stock quantities from the current inventory summary."
-                                unit="MT"
+                                unit="Kg"
                                 series={[{ label: 'On hand' }]}
                                 data={filteredInventorySummary.map((item) => ({ label: item.name, values: [Number(item.on_hand_quantity)] }))}
                             />
                             <DashboardChart
                                 title="Allocation and fulfillment by zone"
                                 description="Allocated and disbursed quantities for the zones shown in this overview."
-                                unit="MT"
+                                unit="Kg"
                                 series={[{ label: 'Allocated' }, { label: 'Disbursed' }]}
                                 data={filteredZoneFulfillment.map((zone) => ({ label: zone.zone_name, values: [Number(zone.allocated_quantity), Number(zone.disbursed_quantity)] }))}
                             />
@@ -209,7 +210,7 @@ export default function Dashboard({
                                 title="Quota fulfillment"
                                 description={`Distribution across the ${filteredQuotaLedger.length} quota records in the current ledger view.`}
                                 type="donut"
-                                unit="MT"
+                                unit="Kg"
                                 series={[{ label: 'Quantity' }]}
                                 data={filteredQuotaLedger.length ? [
                                     { label: 'Disbursed', values: [filteredQuotaLedger.reduce((sum, quota) => sum + Number(quota.disbursed_quantity), 0)] },
@@ -305,7 +306,7 @@ export default function Dashboard({
                                                     <div key={item.name} className="rounded-md border border-[#eaecf0] bg-[#fbfcfe] p-3">
                                                         <div className="flex items-center justify-between gap-2">
                                                             <span className="truncate text-sm font-medium text-[#344054]">{item.name}</span>
-                                                            <span className="shrink-0 text-xs text-[#667085]">{quantity.toLocaleString()} MT</span>
+                                                            <span className="shrink-0 text-xs text-[#667085]">{quantity.toLocaleString()} {item.unit}</span>
                                                         </div>
                                                         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#eaecf0]">
                                                             <div className="h-full rounded-full bg-[#0b6b4f]" style={{ width: `${percent}%` }} />
@@ -398,13 +399,13 @@ export default function Dashboard({
                                                             <p className="font-medium text-[#344054]">{entry.commodity_name}</p>
                                                             <p className="mt-1 text-[#98a2b3]">{entry.cycle_name}</p>
                                                         </td>
-                                                        <td className="px-5 py-4">{Number(entry.allocated_quantity).toLocaleString()} MT</td>
+                                                        <td className="px-5 py-4">{Number(entry.allocated_quantity).toLocaleString()} {entry.unit}</td>
                                                         <td className="px-5 py-4 text-[#175cd3]">
-                                                            {Number(entry.disbursed_quantity).toLocaleString()} MT
+                                                            {Number(entry.disbursed_quantity).toLocaleString()} {entry.unit}
                                                         </td>
                                                         <td className="px-5 py-4">
                                                             <p className="font-medium text-[#344054]">
-                                                                {Math.max(balance, 0).toLocaleString()} MT remaining
+                                                                {Math.max(balance, 0).toLocaleString()} {entry.unit} remaining
                                                             </p>
                                                             <span
                                                                 className={`mt-1 inline-flex rounded-full px-2 py-1 text-[10px] font-medium ${isComplete ? 'bg-[#ecfdf3] text-[#067647]' : 'bg-[#eff4ff] text-[#175cd3]'}`}

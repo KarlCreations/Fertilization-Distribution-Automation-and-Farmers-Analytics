@@ -18,9 +18,10 @@ class FinanceDisbursementController extends Controller
 
         DB::transaction(function () use ($request, $quotaId, $quantity): void {
             $quota = DB::table('erp_farmer_quotas')
-                ->where('id', $quotaId)
+                ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
+                ->where('erp_farmer_quotas.id', $quotaId)
                 ->lockForUpdate()
-                ->first();
+                ->first(['erp_farmer_quotas.*', 'erp_commodities.unit']);
 
             abort_if($quota === null, 404);
 
@@ -28,7 +29,7 @@ class FinanceDisbursementController extends Controller
 
             if ($quantity > $remaining) {
                 throw ValidationException::withMessages([
-                    'quantity' => "The quantity cannot exceed the remaining allocation of {$remaining} MT.",
+                    'quantity' => "The quantity cannot exceed the remaining allocation of {$remaining} {$quota->unit}.",
                 ]);
             }
 
@@ -42,7 +43,7 @@ class FinanceDisbursementController extends Controller
                 'module' => 'finance',
                 'target_type' => 'erp_farmer_quota',
                 'target_id' => (string) $quotaId,
-                'payload' => json_encode(['quantity_mt' => $quantity], JSON_THROW_ON_ERROR),
+                'payload' => json_encode(['quantity' => $quantity, 'unit' => $quota->unit], JSON_THROW_ON_ERROR),
                 'created_at' => now(),
                 'updated_at' => now(),
             ]);

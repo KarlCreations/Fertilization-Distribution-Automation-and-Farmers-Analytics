@@ -10,9 +10,11 @@ class NewFertilizerSampleDataSeeder extends Seeder
     public function run(): void
     {
         $types = [
-            'Organic Manures & Compost', 'Filter Press Mud', 'Biofertilizers',
-            'Organo-Mineral Fertilizers', 'Neem Cake Blended Urea', 'Gypsum',
-            'Zinc Sulphate', 'Ferrous Sulphate', 'Foliar Sprays',
+            'Atlas Super Gro', 'Diammonium Phosphate', 'Atlas Perfect Gro',
+            'Solophos', 'Bio-N', 'Mudpress', 'YaraVera Viking Ship Urea',
+            'Swire Ammosul', 'Atlas Hi Yield Gro', 'Swire Ammonium Chloride',
+            'Nutrio', 'Muriate of Potash', 'YaraMila Winner',
+            'Potassium Silicate', 'Neem Cake',
         ];
 
         DB::transaction(function () use ($types): void {
@@ -43,7 +45,7 @@ class NewFertilizerSampleDataSeeder extends Seeder
             foreach ($types as $index => $name) {
                 $commodityIds[] = DB::table('erp_commodities')->insertGetId([
                     'sku' => sprintf('FERT-%03d', $index + 1), 'name' => $name,
-                    'category' => 'fertilizer', 'grade' => 'Standard', 'unit' => 'MT',
+                    'category' => 'fertilizer', 'grade' => 'Standard', 'unit' => 'Kg',
                     'is_hazardous' => false, 'created_at' => $now, 'updated_at' => $now,
                 ]);
             }

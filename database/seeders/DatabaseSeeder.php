@@ -25,7 +25,6 @@ class DatabaseSeeder extends Seeder
         ]);
 
         $this->call(DemoAccountsSeeder::class);
-        $this->call(SyntheticDatasetSeeder::class);
         $this->call(DevelopmentQuickAccessSeeder::class);
     }
 }

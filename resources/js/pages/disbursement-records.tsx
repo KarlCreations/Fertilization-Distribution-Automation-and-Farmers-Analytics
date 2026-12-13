@@ -47,6 +47,10 @@ type DisbursementRecordsProps = SharedData & {
     };
 };
 
+function toKilograms(quantity: number, unit: string): number {
+    return unit.toLowerCase().startsWith('gram') || unit.toLowerCase() === 'g' ? quantity / 1000 : quantity;
+}
+
 export default function DisbursementRecords() {
     const { allocations, flash } =
         usePage<DisbursementRecordsProps>().props;
@@ -96,13 +100,13 @@ export default function DisbursementRecords() {
 
     const totalAllocated = allocations.reduce(
         (total, allocation) =>
-            total + Number(allocation.allocated_quantity),
+            total + toKilograms(Number(allocation.allocated_quantity), allocation.commodity_unit),
         0,
     );
 
     const totalDisbursed = allocations.reduce(
         (total, allocation) =>
-            total + Number(allocation.disbursed_quantity ?? 0),
+            total + toKilograms(Number(allocation.disbursed_quantity ?? 0), allocation.commodity_unit),
         0,
     );
 
@@ -271,7 +275,7 @@ export default function DisbursementRecords() {
                                     <div className="flex items-start justify-between">
                                         <div>
                                             <p className="text-sm font-medium text-[#667085]">
-                                                Total Allocations
+                                                Total Allocations (Kg equivalent)
                                             </p>
 
                                             <p className="mt-2 text-2xl font-bold text-[#1f1f3a]">
@@ -294,12 +298,12 @@ export default function DisbursementRecords() {
                                     <div className="flex items-start justify-between">
                                         <div>
                                             <p className="text-sm font-medium text-[#667085]">
-                                                Total Disbursed
+                                                Total Disbursed (Kg equivalent)
                                             </p>
 
                                             <p className="mt-2 text-2xl font-bold text-[#c9184a]">
                                                 {totalDisbursed.toLocaleString()}{' '}
-                                                MT
+                                                Kg
                                             </p>
 
                                             <p className="mt-1 text-xs text-[#98a2b3]">
@@ -323,7 +327,7 @@ export default function DisbursementRecords() {
 
                                             <p className="mt-2 text-2xl font-bold text-[#12b76a]">
                                                 {totalRemaining.toLocaleString()}{' '}
-                                                MT
+                                                Kg
                                             </p>
 
                                             <p className="mt-1 text-xs text-[#98a2b3]">

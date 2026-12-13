@@ -15,8 +15,9 @@ class FieldActivityController extends Controller
     {
         $canManageAssignments = $this->canManageAssignments($request);
         $period = $request->string('period', 'week')->toString() === 'month' ? 'month' : 'week';
-        $periodStart = $period === 'month' ? now()->startOfMonth() : now()->startOfWeek();
-        $periodEnd = $period === 'month' ? now()->endOfMonth() : now()->endOfWeek();
+        $today = now('Asia/Manila');
+        $periodStart = $period === 'month' ? $today->copy()->startOfMonth()->toDateString() : $today->copy()->startOfWeek()->toDateString();
+        $periodEnd = $period === 'month' ? $today->copy()->endOfMonth()->toDateString() : $today->copy()->endOfWeek()->toDateString();
         $employeeId = DB::table('erp_employees')->where('user_id', $request->user()->id)->value('id');
 
         $activities = DB::table('erp_field_activities')
@@ -44,10 +45,25 @@ class FieldActivityController extends Controller
                 '=',
                 'erp_employees.user_id'
             )
-            ->when(! $canManageAssignments, fn ($query) => $query->where('erp_field_activities.assigned_employee_id', $employeeId))
-            ->whereBetween('erp_field_activities.scheduled_at', [$periodStart, $periodEnd])
+            ->when(! $canManageAssignments, function ($query) use ($employeeId) {
+                if ($employeeId === null) {
+                    return $query->whereRaw('1 = 0');
+                }
+
+                return $query->where('erp_field_activities.assigned_employee_id', $employeeId);
+            })
+            ->where(function ($query) use ($periodStart, $periodEnd, $canManageAssignments): void {
+                $query
+                    ->whereDate('erp_field_activities.scheduled_at', '>=', $periodStart)
+                    ->whereDate('erp_field_activities.scheduled_at', '<=', $periodEnd)
+                    ->orWhereNull('erp_field_activities.scheduled_at');
+
+                if (! $canManageAssignments) {
+                    $query->orWhereIn('erp_field_activities.status', ['pending', 'in_progress']);
+                }
+            })
+            ->orderByRaw('CASE WHEN erp_field_activities.scheduled_at IS NULL THEN 1 ELSE 0 END')
             ->orderBy('erp_field_activities.scheduled_at')
-            ->limit(200)
             ->get([
                 'erp_field_activities.id',
                 'erp_field_activities.farmer_id',

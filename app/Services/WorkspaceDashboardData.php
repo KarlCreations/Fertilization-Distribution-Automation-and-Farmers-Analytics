@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\DB;
 
 class WorkspaceDashboardData
 {
+    public function __construct(private CommodityUnitConverter $unitConverter) {}
+
     /**
      * @return array{metrics: list<array{label: string, value: int|float|string}>, records: list<array{name: string, detail: string, status: string, value: int|float|string}>}
      */
@@ -17,7 +19,7 @@ class WorkspaceDashboardData
                 'roleCharts' => [
                     'categoryTitle' => 'Farmer verification status',
                     'activityTitle' => 'Quota disbursement by zone',
-                    'activityUnit' => 'MT',
+                    'activityUnit' => 'Kg',
                     'categoryBreakdown' => DB::table('erp_farmers')
                         ->selectRaw("COALESCE(status, 'unclassified') as label, COUNT(*) as value")
                         ->groupBy('status')
@@ -28,7 +30,8 @@ class WorkspaceDashboardData
                     'activityBreakdown' => DB::table('erp_farmer_quotas')
                         ->join('erp_farmers', 'erp_farmers.id', '=', 'erp_farmer_quotas.farmer_id')
                         ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
-                        ->selectRaw("COALESCE(erp_zones.name, 'Unassigned') as label, SUM(erp_farmer_quotas.disbursed_quantity) as value")
+                        ->selectRaw("COALESCE(erp_zones.name, 'Unassigned') as label, SUM(CASE WHEN LOWER(erp_commodities.unit) IN ('g', 'gram', 'grams') THEN erp_farmer_quotas.disbursed_quantity / 1000.0 WHEN LOWER(erp_commodities.unit) LIKE 'mt%' THEN erp_farmer_quotas.disbursed_quantity * 1000.0 ELSE erp_farmer_quotas.disbursed_quantity END) as value")
+                        ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
                         ->groupBy('erp_zones.id', 'erp_zones.name')
                         ->orderByDesc('value')
                         ->limit(6)
@@ -40,12 +43,12 @@ class WorkspaceDashboardData
                     ['label' => 'Registered farmers', 'value' => DB::table('erp_farmers')->count()],
                     ['label' => 'Verification queue', 'value' => DB::table('erp_farmers')->where('status', 'pending_verification')->count()],
                     ['label' => 'Active quota records', 'value' => DB::table('erp_farmer_quotas')->count()],
-                    ['label' => 'Fertilizer disbursed', 'value' => DB::table('erp_farmer_quotas')->sum('disbursed_quantity').' MT'],
+                    ['label' => 'Fertilizer disbursed', 'value' => $this->sumInKilograms('erp_farmer_quotas', 'disbursed_quantity').' Kg'],
                 ],
                 'dashboardData' => [
                     'customMetrics' => [
-                        ['label' => 'Allocated fertilizer', 'value' => (float) DB::table('erp_farmer_quotas')->sum('allocated_quantity'), 'suffix' => ' MT'],
-                        ['label' => 'Disbursed fertilizer', 'value' => (float) DB::table('erp_farmer_quotas')->sum('disbursed_quantity'), 'suffix' => ' MT'],
+                        ['label' => 'Allocated fertilizer', 'value' => $this->sumInKilograms('erp_farmer_quotas', 'allocated_quantity'), 'suffix' => ' Kg'],
+                        ['label' => 'Disbursed fertilizer', 'value' => $this->sumInKilograms('erp_farmer_quotas', 'disbursed_quantity'), 'suffix' => ' Kg'],
                         ['label' => 'Fulfillment rate', 'value' => $this->fulfillmentRate(), 'suffix' => '%'],
                         ['label' => 'Pending quotas', 'value' => DB::table('erp_farmer_quotas')->whereColumn('disbursed_quantity', '<', 'allocated_quantity')->count(), 'suffix' => ''],
                     ],
@@ -146,8 +149,9 @@ class WorkspaceDashboardData
                         ->all(),
                     'depotUtilization' => DB::table('erp_depots')
                         ->leftJoin('erp_stock_levels', 'erp_stock_levels.depot_id', '=', 'erp_depots.id')
+                        ->leftJoin('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
                         ->groupBy('erp_depots.id', 'erp_depots.name', 'erp_depots.capacity_mt')
-                        ->selectRaw('erp_depots.name as name, COALESCE(SUM(erp_stock_levels.on_hand_quantity), 0) as onHand, COALESCE(erp_depots.capacity_mt, 0) as capacity')
+                        ->selectRaw("erp_depots.name as name, COALESCE(SUM(CASE WHEN LOWER(erp_commodities.unit) IN ('g', 'gram', 'grams') THEN erp_stock_levels.on_hand_quantity / 1000.0 WHEN LOWER(erp_commodities.unit) LIKE 'mt%' THEN erp_stock_levels.on_hand_quantity * 1000.0 ELSE erp_stock_levels.on_hand_quantity END), 0) as onHand, COALESCE(erp_depots.capacity_mt, 0) * 1000.0 as capacity")
                         ->orderByDesc('onHand')
                         ->limit(6)
                         ->get()
@@ -179,6 +183,7 @@ class WorkspaceDashboardData
                             'erp_stock_levels.status',
                             'erp_stock_levels.runway_days as runwayDays',
                             'erp_stock_levels.on_hand_quantity as onHand',
+                            'erp_commodities.unit',
                         ])
                         ->map(fn (object $stock): array => [
                             'name' => $stock->name,
@@ -186,18 +191,19 @@ class WorkspaceDashboardData
                             'status' => $stock->status ?? 'available',
                             'runwayDays' => $stock->runwayDays === null ? null : (int) $stock->runwayDays,
                             'onHand' => (float) $stock->onHand,
+                            'unit' => $stock->unit,
                         ])
                         ->all(),
                 ],
                 'metrics' => [
-                    ['label' => 'Stock on hand', 'value' => DB::table('erp_stock_levels')->sum('on_hand_quantity').' MT'],
+                    ['label' => 'Stock on hand (Kg equivalent)', 'value' => $this->sumInKilograms('erp_stock_levels', 'on_hand_quantity').' Kg'],
                     ['label' => 'Depots', 'value' => DB::table('erp_depots')->count()],
                     ['label' => 'Reorder alerts', 'value' => DB::table('erp_stock_levels')->where('status', 'reorder_due')->count()],
                     ['label' => 'Stock batches', 'value' => DB::table('erp_stock_batches')->count()],
                 ],
                 'dashboardData' => [
                     'customMetrics' => [
-                        ['label' => 'Fertilizer stock', 'value' => (float) DB::table('erp_stock_levels')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')->where('erp_commodities.category', 'fertilizer')->sum('on_hand_quantity'), 'suffix' => ' MT'],
+                        ['label' => 'Fertilizer stock (Kg equivalent)', 'value' => $this->sumInKilograms('erp_stock_levels', 'on_hand_quantity'), 'suffix' => ' Kg'],
                         ['label' => 'Restocking queue', 'value' => DB::table('erp_stock_levels')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')->where('erp_commodities.category', 'fertilizer')->where('erp_stock_levels.status', 'reorder_due')->count(), 'suffix' => ''],
                         ['label' => 'Distribution fulfillment', 'value' => $this->fulfillmentRate(), 'suffix' => '%'],
                         ['label' => 'Out of stock', 'value' => DB::table('erp_stock_levels')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')->where('erp_commodities.category', 'fertilizer')->where('erp_stock_levels.status', 'out_of_stock')->count(), 'suffix' => ''],
@@ -207,7 +213,8 @@ class WorkspaceDashboardData
                         ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_sales.commodity_id')
                         ->leftJoinSub(
                             DB::table('erp_stock_levels')
-                                ->selectRaw('commodity_id, SUM(on_hand_quantity) as on_hand_quantity')
+                                ->join('erp_commodities as stock_commodities', 'stock_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                                ->selectRaw("erp_stock_levels.commodity_id, SUM(CASE WHEN LOWER(stock_commodities.unit) IN ('g', 'gram', 'grams') THEN erp_stock_levels.on_hand_quantity / 1000.0 WHEN LOWER(stock_commodities.unit) LIKE 'mt%' THEN erp_stock_levels.on_hand_quantity * 1000.0 ELSE erp_stock_levels.on_hand_quantity END) as on_hand_quantity")
                                 ->groupBy('commodity_id'),
                             'stock_summary',
                             'stock_summary.commodity_id',
@@ -221,7 +228,7 @@ class WorkspaceDashboardData
                         ->limit(10)
                         ->get([
                             'erp_commodities.name',
-                            DB::raw('SUM(erp_sales.quantity) as demand_quantity'),
+                            DB::raw("SUM(CASE WHEN LOWER(erp_commodities.unit) IN ('g', 'gram', 'grams') THEN erp_sales.quantity / 1000.0 WHEN LOWER(erp_commodities.unit) LIKE 'mt%' THEN erp_sales.quantity * 1000.0 ELSE erp_sales.quantity END) as demand_quantity"),
                             DB::raw('COALESCE(stock_summary.on_hand_quantity, 0) as on_hand_quantity'),
                         ])
                         ->map(fn (object $demand): array => [
@@ -243,13 +250,14 @@ class WorkspaceDashboardData
                         'erp_stock_batches.lot_number as detail',
                         'erp_stock_levels.status',
                         'erp_stock_levels.on_hand_quantity as value',
+                        'erp_commodities.unit',
                         'erp_depots.name as depot_name',
                     ])
                     ->map(fn (object $stock): array => [
                         'name' => $stock->name,
                         'detail' => $stock->detail.' · '.$stock->depot_name,
                         'status' => $stock->status ?? 'available',
-                        'value' => $stock->value.' MT',
+                        'value' => number_format((float) $stock->value, 2).' '.$stock->unit,
                     ])
                     ->all(),
             ],
@@ -257,7 +265,7 @@ class WorkspaceDashboardData
                 'roleCharts' => [
                     'categoryTitle' => 'Contract pipeline',
                     'activityTitle' => 'Trade volume by commodity',
-                    'activityUnit' => 'MT',
+                    'activityUnit' => 'Kg',
                     'categoryBreakdown' => DB::table('erp_trade_contracts')
                         ->selectRaw("COALESCE(status, 'unclassified') as label, COUNT(*) as value")
                         ->groupBy('status')
@@ -267,7 +275,7 @@ class WorkspaceDashboardData
                         ->all(),
                     'activityBreakdown' => DB::table('erp_trade_contracts')
                         ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_trade_contracts.commodity_id')
-                        ->selectRaw('erp_commodities.name as label, SUM(erp_trade_contracts.volume_quantity) as value')
+                        ->selectRaw("erp_commodities.name as label, SUM(CASE WHEN LOWER(erp_commodities.unit) IN ('g', 'gram', 'grams') THEN erp_trade_contracts.volume_quantity / 1000.0 WHEN LOWER(erp_commodities.unit) LIKE 'mt%' THEN erp_trade_contracts.volume_quantity * 1000.0 ELSE erp_trade_contracts.volume_quantity END) as value")
                         ->groupBy('erp_commodities.id', 'erp_commodities.name')
                         ->orderByDesc('value')
                         ->limit(6)
@@ -278,7 +286,7 @@ class WorkspaceDashboardData
                 'metrics' => [
                     ['label' => 'Trade contracts', 'value' => DB::table('erp_trade_contracts')->count()],
                     ['label' => 'Active contracts', 'value' => DB::table('erp_trade_contracts')->where('status', 'active')->count()],
-                    ['label' => 'Contract volume', 'value' => DB::table('erp_trade_contracts')->sum('volume_quantity').' MT'],
+                    ['label' => 'Contract volume (Kg equivalent)', 'value' => $this->sumInKilograms('erp_trade_contracts', 'volume_quantity').' Kg'],
                     ['label' => 'Trade value', 'value' => DB::table('erp_trade_contracts')->selectRaw('COALESCE(SUM(volume_quantity * price_per_unit), 0) AS total')->value('total')],
                 ],
                 'records' => DB::table('erp_trade_contracts')
@@ -291,12 +299,13 @@ class WorkspaceDashboardData
                         'erp_trade_contracts.status',
                         'erp_trade_contracts.volume_quantity as value',
                         'erp_commodities.name as commodity_name',
+                        'erp_commodities.unit',
                     ])
                     ->map(fn (object $contract): array => [
                         'name' => $contract->name,
                         'detail' => ($contract->detail ?? 'No counterparty').' · '.$contract->commodity_name,
                         'status' => $contract->status,
-                        'value' => ($contract->value ?? 0).' MT',
+                        'value' => number_format((float) ($contract->value ?? 0), 2).' '.$contract->unit,
                     ])
                     ->all(),
             ],
@@ -324,8 +333,8 @@ class WorkspaceDashboardData
                 ],
                 'metrics' => [
                     ['label' => 'Committed trade value', 'value' => DB::table('erp_trade_contracts')->selectRaw('COALESCE(SUM(volume_quantity * price_per_unit), 0) AS total')->value('total')],
-                    ['label' => 'Fertilizer allocated', 'value' => DB::table('erp_farmer_quotas')->sum('allocated_quantity').' MT'],
-                    ['label' => 'Fertilizer disbursed', 'value' => DB::table('erp_farmer_quotas')->sum('disbursed_quantity').' MT'],
+                    ['label' => 'Fertilizer allocated (Kg equivalent)', 'value' => $this->sumInKilograms('erp_farmer_quotas', 'allocated_quantity').' Kg'],
+                    ['label' => 'Fertilizer disbursed (Kg equivalent)', 'value' => $this->sumInKilograms('erp_farmer_quotas', 'disbursed_quantity').' Kg'],
                     ['label' => 'Trade contracts', 'value' => DB::table('erp_trade_contracts')->count()],
                 ],
                 'records' => DB::table('erp_trade_contracts')
@@ -338,12 +347,13 @@ class WorkspaceDashboardData
                         'erp_trade_contracts.status',
                         'erp_trade_contracts.volume_quantity as value',
                         'erp_commodities.name as commodity_name',
+                        'erp_commodities.unit',
                     ])
                     ->map(fn (object $contract): array => [
                         'name' => $contract->name,
                         'detail' => ($contract->detail ?? 'No counterparty').' · '.$contract->commodity_name,
                         'status' => $contract->status,
-                        'value' => ($contract->value ?? 0).' MT',
+                        'value' => number_format((float) ($contract->value ?? 0), 2).' '.$contract->unit,
                     ])
                     ->all(),
             ],
@@ -490,6 +500,7 @@ class WorkspaceDashboardData
     {
         return DB::table('erp_farmer_quotas')
             ->join('erp_farmers', 'erp_farmers.id', '=', 'erp_farmer_quotas.farmer_id')
+            ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
             ->whereColumn('erp_farmer_quotas.disbursed_quantity', '<', 'erp_farmer_quotas.allocated_quantity')
             ->orderByDesc(DB::raw('erp_farmer_quotas.allocated_quantity - erp_farmer_quotas.disbursed_quantity'))
             ->limit(6)
@@ -497,10 +508,11 @@ class WorkspaceDashboardData
                 'erp_farmers.full_name as farmer_name',
                 'erp_farmer_quotas.allocated_quantity',
                 'erp_farmer_quotas.disbursed_quantity',
+                'erp_commodities.unit',
             ])
             ->map(fn (object $item): array => [
                 'title' => 'Pending farmer allocation',
-                'detail' => $item->farmer_name.' · '.((float) $item->allocated_quantity - (float) $item->disbursed_quantity).' MT remaining',
+                'detail' => $item->farmer_name.' · '.number_format((float) $item->allocated_quantity - (float) $item->disbursed_quantity, 2).' '.$item->unit.' remaining',
                 'tone' => 'warning',
             ])
             ->all();
@@ -508,8 +520,17 @@ class WorkspaceDashboardData
 
     private function fulfillmentRate(): float
     {
-        $allocated = (float) DB::table('erp_farmer_quotas')->sum('allocated_quantity');
+        $allocated = $this->sumInKilograms('erp_farmer_quotas', 'allocated_quantity');
 
-        return $allocated > 0 ? round(((float) DB::table('erp_farmer_quotas')->sum('disbursed_quantity') / $allocated) * 100, 1) : 0;
+        return $allocated > 0 ? round(($this->sumInKilograms('erp_farmer_quotas', 'disbursed_quantity') / $allocated) * 100, 1) : 0;
+    }
+
+    private function sumInKilograms(string $table, string $quantityColumn): float
+    {
+        $quantitySql = $this->unitConverter->toKilogramsSql("{$table}.{$quantityColumn}", 'erp_commodities.unit');
+
+        return (float) DB::table($table)
+            ->join('erp_commodities', 'erp_commodities.id', '=', "{$table}.commodity_id")
+            ->sum(DB::raw($quantitySql));
     }
 }

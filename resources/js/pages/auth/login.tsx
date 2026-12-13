@@ -33,12 +33,20 @@ interface LoginProps {
 
 export default function Login({ status, canResetPassword, demoAccounts = [] }: LoginProps) {
     const [loginType, setLoginType] = useState<'staff' | 'farmer'>('staff');
+    const [animateLoginTypeChange, setAnimateLoginTypeChange] = useState(false);
     useEffect(() => {
         const savedLoginType = window.localStorage.getItem('login-type');
         if (savedLoginType === 'staff' || savedLoginType === 'farmer') setLoginType(savedLoginType);
+
+        const enableTransitionsFrame = window.requestAnimationFrame(() => {
+            setAnimateLoginTypeChange(true);
+        });
+
+        return () => window.cancelAnimationFrame(enableTransitionsFrame);
     }, []);
 
     const selectLoginType = (type: 'staff' | 'farmer') => {
+        setAnimateLoginTypeChange(true);
         setLoginType(type);
         window.localStorage.setItem('login-type', type);
     };
@@ -61,7 +69,7 @@ export default function Login({ status, canResetPassword, demoAccounts = [] }: L
     };
 
     return (
-        <AuthLayout loginType={loginType}>
+        <AuthLayout loginType={loginType} animateLoginTypeChange={animateLoginTypeChange}>
             <Head title="Sign in" />
 
             <div className="mb-8">

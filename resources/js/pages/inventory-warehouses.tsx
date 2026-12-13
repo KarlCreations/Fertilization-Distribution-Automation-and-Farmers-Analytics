@@ -64,14 +64,62 @@ function EmptyState({ title, description, className = '' }: { title: string; des
     );
 }
 
-function ZoneBoundaryEditor({ zones }: { zones: ZoneBoundary[] }) {
-    return <section className="mt-4 rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm">
-        <h2 className="text-sm font-semibold text-[#101828]">Davao del Sur service zones</h2>
-        <p className="mt-1 text-xs text-[#667085]">Each listed municipality and Digos City has its own administrative boundary. Farmer locations outside these boundaries are rejected.</p>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {zones.map((zone) => <div key={zone.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] px-3 py-2.5 text-xs font-medium text-[#344054]">{zone.name}</div>)}
-        </div>
-    </section>;
+function DepotSelector({
+    depots,
+    selectedDepotId,
+    onSelect,
+}: {
+    depots: { id: number; name: string; zone_name: string }[];
+    selectedDepotId: string;
+    onSelect: (depotId: string) => void;
+}) {
+    const depotsByZone = depots.reduce<Record<string, typeof depots>>((groups, depot) => {
+        (groups[depot.zone_name] ??= []).push(depot);
+
+        return groups;
+    }, {});
+
+    return (
+        <section className="mt-4 rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm" aria-label="Filter inventory by depot">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h2 className="text-sm font-semibold text-[#101828]">Inventory by depot</h2>
+                    <p className="mt-1 text-xs text-[#667085]">Choose a depot to update the inventory metrics, charts, and stock list.</p>
+                </div>
+                <span className="text-xs text-[#667085]">{depots.length} depots</span>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2 border-b border-[#eaecf0] pb-4">
+                <button
+                    type="button"
+                    aria-pressed={selectedDepotId === ''}
+                    onClick={() => onSelect('')}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${selectedDepotId === '' ? 'border-[#175cd3] bg-[#eff4ff] text-[#175cd3]' : 'border-[#d0d5dd] bg-white text-[#475467] hover:bg-[#f9fafb]'}`}
+                >
+                    All depots
+                </button>
+                <div className="max-h-64 min-w-full space-y-4 overflow-y-auto pt-1">
+                    {Object.entries(depotsByZone).map(([zoneName, zoneDepots]) => (
+                        <div key={zoneName}>
+                            <p className="mb-2 text-[10px] font-semibold tracking-wide text-[#98a2b3] uppercase">{zoneName}</p>
+                            <div className="flex flex-wrap gap-2">
+                                {zoneDepots.map((depot) => (
+                                    <button
+                                        key={depot.id}
+                                        type="button"
+                                        aria-pressed={selectedDepotId === String(depot.id)}
+                                        onClick={() => onSelect(String(depot.id))}
+                                        className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${selectedDepotId === String(depot.id) ? 'border-[#175cd3] bg-[#eff4ff] text-[#175cd3]' : 'border-[#d0d5dd] bg-white text-[#475467] hover:bg-[#f9fafb]'}`}
+                                    >
+                                        {depot.name}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </section>
+    );
 }
 
 type StockRecord = {
@@ -94,8 +142,7 @@ type StockRecord = {
     runway_days: number | null;
     status: string | null;
 };
-type DepotUtilization = { id: number; name: string; capacity_mt: number | null; on_hand_quantity: number };
-type ZoneBoundary = { id: number; name: string };
+type DepotUtilization = { id: number; name: string; capacity_kg: number | null; on_hand_kg: number };
 type InventoryEvent = {
     id: number;
     action: 'received' | 'outgoing_recorded' | 'transferred' | 'reconciled';
@@ -178,7 +225,6 @@ export default function InventoryWarehouses({
     inventoryMetrics,
     stockRecords,
     depots,
-    zoneBoundaries,
     depotUtilization,
     recentInventoryEvents,
     latestReconciliation,
@@ -188,8 +234,7 @@ export default function InventoryWarehouses({
 }: {
     inventoryMetrics: Record<string, number>;
     stockRecords: StockRecord[];
-    depots: { id: number; name: string }[];
-    zoneBoundaries: ZoneBoundary[];
+    depots: { id: number; name: string; zone_name: string }[];
     depotUtilization: DepotUtilization[];
     recentInventoryEvents: InventoryEvent[];
     latestReconciliation: { created_at: string; target_id: string | null; user_name: string | null } | null;
@@ -233,6 +278,14 @@ export default function InventoryWarehouses({
             return receivedAt >= startDate && receivedAt <= now;
         });
     }, [receiptPeriod, stockRecords]);
+    const analyticsRecords = useMemo(
+        () => receiptCohortRecords.filter((stock) => !depotFilter || String(stock.depot_id) === depotFilter),
+        [depotFilter, receiptCohortRecords],
+    );
+    const selectedDepotName = depots.find((depot) => String(depot.id) === depotFilter)?.name ?? '';
+    const visibleDepotUtilization = depotFilter
+        ? depotUtilization.filter((depot) => String(depot.id) === depotFilter)
+        : depotUtilization;
     const [stockPage, setStockPage] = useState(1);
     const filteredStockRecords = useMemo(() => {
         const query = search.trim().toLocaleLowerCase();
@@ -253,15 +306,15 @@ export default function InventoryWarehouses({
                 && (!statusFilter || stock.status === statusFilter);
         });
     }, [commodityFilter, depotFilter, receiptCohortRecords, search, statusFilter]);
-    const fertilizerRecords = receiptCohortRecords.filter(isFertilizer);
-    const generalStockRecords = receiptCohortRecords.filter((stock) => !isFertilizer(stock));
-    const reorderRecords = receiptCohortRecords.filter((stock) => stock.status === 'reorder_due' || stock.status === 'out_of_stock');
+    const fertilizerRecords = analyticsRecords.filter(isFertilizer);
+    const generalStockRecords = analyticsRecords.filter((stock) => !isFertilizer(stock));
+    const reorderRecords = analyticsRecords.filter((stock) => stock.status === 'reorder_due' || stock.status === 'out_of_stock');
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const expiryHorizon = new Date(today);
     expiryHorizon.setDate(expiryHorizon.getDate() + 90);
-    const expiredRecords = receiptCohortRecords.filter((stock) => stock.expires_on && parsedDate(stock.expires_on) < today);
-    const expiringRecords = receiptCohortRecords.filter((stock) => {
+    const expiredRecords = analyticsRecords.filter((stock) => stock.expires_on && parsedDate(stock.expires_on) < today);
+    const expiringRecords = analyticsRecords.filter((stock) => {
         if (!stock.expires_on) {
             return false;
         }
@@ -270,8 +323,8 @@ export default function InventoryWarehouses({
 
         return expiresOn >= today && expiresOn <= expiryHorizon;
     });
-    const totalDepotCapacity = depotUtilization.reduce((total, depot) => total + (depot.capacity_mt ?? 0), 0);
-    const totalDepotStock = depotUtilization.reduce((total, depot) => total + depot.on_hand_quantity, 0);
+    const totalDepotCapacity = visibleDepotUtilization.reduce((total, depot) => total + (depot.capacity_kg ?? 0), 0);
+    const totalDepotStock = visibleDepotUtilization.reduce((total, depot) => total + depot.on_hand_kg, 0);
     const networkCapacityPercentage = totalDepotCapacity > 0 ? Math.min((totalDepotStock / totalDepotCapacity) * 100, 100) : null;
     const transferCount = inventoryMetrics.transferCount ?? 0;
     const reconciliationCount = inventoryMetrics.reconciliationCount ?? 0;
@@ -382,7 +435,6 @@ export default function InventoryWarehouses({
                                 </select>
                             </label>
                         </section>
-                        <ZoneBoundaryEditor zones={zoneBoundaries} />
                         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Inventory analytics">
                             <article className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
                                 <div className="flex items-start justify-between gap-3">
@@ -418,10 +470,12 @@ export default function InventoryWarehouses({
                             </article>
                         </section>
                         <InventoryAnalyticsCharts
-                            records={receiptCohortRecords}
-                            trendRecords={stockRecords}
+                            records={analyticsRecords}
+                            trendRecords={stockRecords.filter((stock) => !depotFilter || String(stock.depot_id) === depotFilter)}
                             periodLabel={periodLabel}
+                            selectedDepotName={selectedDepotName}
                         />
+                        <DepotSelector depots={depots} selectedDepotId={depotFilter} onSelect={setDepotFilter} />
                         <CrudManager
                             id="fertilizer-crud"
                             title="Commodity"
@@ -435,7 +489,7 @@ export default function InventoryWarehouses({
                                 { name: 'name', label: 'Fertilizer name', required: true },
                                 { name: 'category', label: 'Commodity type', type: 'select', required: true, options: [{ label: 'Fertilizer', value: 'fertilizer' }, { label: 'Sugar product', value: 'sugar_product' }] },
                                 { name: 'grade', label: 'Grade' },
-                                { name: 'unit', label: 'Unit', required: true },
+                                { name: 'unit', label: 'Unit', type: 'select', required: true, options: [{ label: 'Kilograms (Kg)', value: 'Kg' }] },
                                 { name: 'is_hazardous', label: 'Hazardous', type: 'checkbox' },
                                 { name: 'is_active', label: 'Approved / active', type: 'checkbox', readOnly: true },
                                 { name: 'approval_status', label: 'Approval status', readOnly: true, hideOnCreate: true },
@@ -604,10 +658,10 @@ export default function InventoryWarehouses({
                                     <div className="grid gap-5 px-5 pb-5 lg:grid-cols-2">
                                         <div className="grid gap-3">
                                             <h3 className="text-xs font-semibold text-[#475467]">Depot utilization</h3>
-                                            <p className="text-[10px] text-[#98a2b3]">Capacity utilization uses MT-basis stock only.</p>
-                                            {depotUtilization.map((depot) => {
-                                                const percent = depot.capacity_mt && depot.capacity_mt > 0
-                                                    ? Math.min((depot.on_hand_quantity / depot.capacity_mt) * 100, 100)
+                                            <p className="text-[10px] text-[#98a2b3]">Stock is converted to kilograms for capacity totals.</p>
+                                            {visibleDepotUtilization.map((depot) => {
+                                                const percent = depot.capacity_kg && depot.capacity_kg > 0
+                                                    ? Math.min((depot.on_hand_kg / depot.capacity_kg) * 100, 100)
                                                     : null;
 
                                                 return (
@@ -615,8 +669,8 @@ export default function InventoryWarehouses({
                                                         <div className="mb-1 flex justify-between gap-2 text-xs">
                                                             <span className="truncate text-[#344054]">{depot.name}</span>
                                                             <span className="shrink-0 text-[#667085]">
-                                                                {depot.on_hand_quantity.toLocaleString()} MT
-                                                                {depot.capacity_mt === null ? '' : ` / ${depot.capacity_mt.toLocaleString()} MT`}
+                                                                {depot.on_hand_kg.toLocaleString()} Kg
+                                                                {depot.capacity_kg === null ? '' : ` / ${depot.capacity_kg.toLocaleString()} Kg`}
                                                             </span>
                                                         </div>
                                                         <div className="h-2 overflow-hidden rounded-full bg-[#f2f4f7]">
@@ -716,8 +770,8 @@ export default function InventoryWarehouses({
                                             {networkCapacityPercentage === null ? 'Not configured' : `${networkCapacityPercentage.toFixed(1)}%`}
                                         </p>
                                         <p className="mt-2 text-xs text-[#667085]">
-                                            {totalDepotStock.toLocaleString()} MT on hand across {depotUtilization.length} depots
-                                            {totalDepotCapacity > 0 ? ` · ${totalDepotCapacity.toLocaleString()} MT total capacity` : ''}
+                                            {totalDepotStock.toLocaleString()} Kg on hand across {visibleDepotUtilization.length} depots
+                                            {totalDepotCapacity > 0 ? ` · ${totalDepotCapacity.toLocaleString()} Kg total capacity` : ''}
                                         </p>
                                     </div>
                                 </Panel>

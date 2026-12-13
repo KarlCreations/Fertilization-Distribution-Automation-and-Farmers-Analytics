@@ -1,12 +1,23 @@
-export default function AuthLayout({ children, loginType = 'staff' }: { children: React.ReactNode; title?: string; description?: string; loginType?: 'staff' | 'farmer' }) {
+export default function AuthLayout({
+    children,
+    loginType = 'staff',
+    animateLoginTypeChange = false,
+}: {
+    children: React.ReactNode;
+    title?: string;
+    description?: string;
+    loginType?: 'staff' | 'farmer';
+    animateLoginTypeChange?: boolean;
+}) {
     const systemName = import.meta.env.VITE_APP_NAME || 'Davao Sugar Central Co.';
+    const transitionClass = animateLoginTypeChange ? 'transition-[translate,background-color] duration-700 ease-in-out' : 'transition-none';
 
     return (
         <main className="grid min-h-screen overflow-hidden bg-[#f8fafc] lg:grid-cols-[1.05fr_0.95fr]">
-            <section className={`relative z-10 flex items-center justify-center px-5 py-12 transition-transform duration-700 ease-in-out sm:px-8 lg:px-16 motion-reduce:transition-none ${loginType === 'farmer' ? 'lg:translate-x-[90%]' : 'lg:translate-x-0'}`}>
+            <section className={`relative z-10 flex items-center justify-center px-5 py-12 ${transitionClass} sm:px-8 lg:px-16 motion-reduce:transition-none ${loginType === 'farmer' ? 'lg:translate-x-[90%]' : 'lg:translate-x-0'}`}>
                 <div className="w-full max-w-md">{children}</div>
             </section>
-            <aside className={`relative hidden overflow-hidden p-14 text-white transition-[transform,background-color] duration-700 ease-in-out lg:flex lg:flex-col lg:justify-between motion-reduce:transition-none ${loginType === 'farmer' ? 'bg-[#175cd3] lg:-translate-x-[110%]' : 'bg-[#0a4f3d] lg:translate-x-0'}`}>
+            <aside className={`relative hidden overflow-hidden p-14 text-white ${transitionClass} lg:flex lg:flex-col lg:justify-between motion-reduce:transition-none ${loginType === 'farmer' ? 'bg-[#175cd3] lg:-translate-x-[110%]' : 'bg-[#0a4f3d] lg:translate-x-0'}`}>
                 <div
                     className="absolute inset-0 opacity-20"
                     style={{
