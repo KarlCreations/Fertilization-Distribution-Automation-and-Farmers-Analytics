@@ -29,6 +29,7 @@ export default function CrudManager({
     createUrl,
     updateUrl,
     deleteUrl,
+    formDescription = 'Set stock quantities and thresholds. Status is calculated automatically.',
     totalRecordCount,
     emptyMessage = 'No records yet.',
     canManage = true,
@@ -42,6 +43,7 @@ export default function CrudManager({
     createUrl: string;
     updateUrl: (id: number) => string;
     deleteUrl: (id: number) => string;
+    formDescription?: string;
     totalRecordCount?: number;
     emptyMessage?: string;
     canManage?: boolean;
@@ -122,7 +124,7 @@ export default function CrudManager({
                 <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto bg-white">
                     <DialogHeader>
                         <DialogTitle>{editingId === null ? `Add ${title}` : `Edit ${title}`}</DialogTitle>
-                        <DialogDescription>Set stock quantities and thresholds. Status is calculated automatically.</DialogDescription>
+                        <DialogDescription>{formDescription}</DialogDescription>
                     </DialogHeader>
                     <form onSubmit={submit} className="grid gap-4 py-4 sm:grid-cols-2">
                     {fields.filter((field) => !(editingId === null && field.hideOnCreate)).map((field) => (
@@ -164,7 +166,11 @@ export default function CrudManager({
                                             >
                                                 <option value="">Select {field.label.toLowerCase()}</option>
                                                 {(field.options ?? [])
-                                                    .filter((option) => option.label.toLowerCase().includes((optionSearch[field.name] ?? '').toLowerCase()))
+                                                    .filter(
+                                                        (option) =>
+                                                            typeof option.label === 'string' &&
+                                                            option.label.toLowerCase().includes((optionSearch[field.name] ?? '').toLowerCase()),
+                                                    )
                                                     .map((option) => (
                                                         <option key={option.value} value={option.value}>
                                                             {option.label}

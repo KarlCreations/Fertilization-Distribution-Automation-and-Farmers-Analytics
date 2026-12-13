@@ -38,6 +38,13 @@ class CommodityController extends Controller
             ]);
         });
 
+        $previousPath = parse_url((string) $request->headers->get('referer'), PHP_URL_PATH);
+        $dashboardPath = route('sales-dashboard', [], false);
+
+        if ($previousPath === $dashboardPath) {
+            return back()->with('success', 'Commodity created.');
+        }
+
         return to_route($this->redirectRoute($request))->with('success', 'Commodity created.');
     }
 

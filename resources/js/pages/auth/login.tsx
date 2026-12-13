@@ -57,22 +57,7 @@ export default function Login({ status, canResetPassword, demoAccounts = [] }: L
     };
 
     const signInAs = (account: DemoAccount) => {
-        if (account.role === 'farmer') {
-            router.post(route('login.development'), { account: 'farmer' });
-            return;
-        }
-
-        router.post(
-            route('login'),
-            {
-                email: account.email,
-                password: account.password,
-                remember: false,
-            },
-            {
-                onStart: () => setData({ email: account.email, password: account.password, remember: false }),
-            },
-        );
+        router.post(route('login.development'), { account: account.role });
     };
 
     return (

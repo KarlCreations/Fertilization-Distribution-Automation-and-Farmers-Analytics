@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -80,14 +82,25 @@ class FarmerQuotaController extends Controller
     }
 
     /**
-     * @return array{farmer_id: int, subsidy_cycle_id: int, commodity_id: int, allocated_quantity: int|float, disbursed_quantity: int|float, status?: string}
+     * @return array<string, int|float|string>
      */
     private function validatedData(Request $request, ?int $farmerQuota = null): array
     {
+        $cycleIdColumn = Schema::hasColumn('erp_farmer_quotas', 'subsidy_cycle_id') ? 'subsidy_cycle_id' : 'cycle_id';
+        $allocatedQuantityColumn = Schema::hasColumn('erp_farmer_quotas', 'allocated_quantity') ? 'allocated_quantity' : 'allocated_qty';
+        $disbursedQuantityColumn = Schema::hasColumn('erp_farmer_quotas', 'disbursed_quantity') ? 'disbursed_quantity' : 'disbursed_qty';
         $data = $request->validate([
             'farmer_id' => ['required', 'integer', 'exists:erp_farmers,id'],
             'subsidy_cycle_id' => ['required', 'integer', 'exists:erp_subsidy_cycles,id'],
-            'commodity_id' => ['required', 'integer', Rule::exists('erp_commodities', 'id')->where(fn ($query) => $query->where('category', 'fertilizer')->where('is_active', true))],
+            'commodity_id' => [
+                'required',
+                'integer',
+                Rule::exists('erp_commodities', 'id')->where(function (Builder $query): void {
+                    if (Schema::hasColumn('erp_commodities', 'is_active')) {
+                        $query->where('is_active', true);
+                    }
+                }),
+            ],
             'allocated_quantity' => ['required', 'numeric', 'min:0'],
             'disbursed_quantity' => ['required', 'numeric', 'min:0'],
             'status' => ['sometimes', Rule::in(['pending', 'approved', 'rejected', 'scheduled', 'ready_for_pickup', 'released', 'completed'])],
@@ -100,7 +113,7 @@ class FarmerQuotaController extends Controller
         }
 
         $uniqueRule = Rule::unique('erp_farmer_quotas', 'farmer_id')
-            ->where('subsidy_cycle_id', $data['subsidy_cycle_id'])
+            ->where($cycleIdColumn, $data['subsidy_cycle_id'])
             ->where('commodity_id', $data['commodity_id']);
 
         if ($farmerQuota !== null) {
@@ -109,6 +122,18 @@ class FarmerQuotaController extends Controller
 
         $request->validate(['farmer_id' => [$uniqueRule]]);
 
-        return $data;
+        $quotaData = [
+            'farmer_id' => $data['farmer_id'],
+            $cycleIdColumn => $data['subsidy_cycle_id'],
+            'commodity_id' => $data['commodity_id'],
+            $allocatedQuantityColumn => $data['allocated_quantity'],
+            $disbursedQuantityColumn => $data['disbursed_quantity'],
+        ];
+
+        if (Schema::hasColumn('erp_farmer_quotas', 'status') && array_key_exists('status', $data)) {
+            $quotaData['status'] = $data['status'];
+        }
+
+        return $quotaData;
     }
 }

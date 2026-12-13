@@ -34,7 +34,8 @@ export default function DashboardChart({
     const rows = data.filter((row) => series.length > 0 && series.every((_, index) => Number.isFinite(row.values[index])));
     const values = rows.flatMap((row) => row.values.slice(0, series.length));
     const total = rows.reduce((sum, row) => sum + row.values[0], 0);
-    const isEmpty = rows.length === 0 || (type === 'donut' && (total <= 0 || rows.some((row) => row.values[0] < 0)));
+    const hasAnyNonZeroValue = values.some((value) => value !== 0);
+    const isEmpty = rows.length === 0 || !hasAnyNonZeroValue || (type === 'donut' && (total <= 0 || rows.some((row) => row.values[0] < 0)));
     const format = (value: number) => `${numberFormat.format(value)}${unit ? ` ${unit}` : ''}`;
     const color = (index: number) => series[index]?.color ?? palette[index % palette.length];
     const activeRow = active ? rows[active.row] : undefined;

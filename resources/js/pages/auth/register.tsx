@@ -14,6 +14,7 @@ interface RegisterForm extends Record<string, string> {
     email: string;
     password: string;
     password_confirmation: string;
+    [key: string]: string;
 }
 
 export default function Register({ farmerRegistration = false }: { farmerRegistration?: boolean }) {

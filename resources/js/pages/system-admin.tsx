@@ -1,4 +1,4 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import {
     ClipboardList,
     Download,
@@ -11,7 +11,6 @@ import {
     Network,
     Plus,
     Search,
-    Settings,
     ShieldCheck,
     SlidersHorizontal,
     UserCog,

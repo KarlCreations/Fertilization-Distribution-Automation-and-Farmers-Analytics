@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\CommodityController;
 use App\Http\Controllers\DisbursementController;
+use App\Http\Controllers\EmployeeAttendanceController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\FarmerController;
 use App\Http\Controllers\FarmerQuotaController;
@@ -14,6 +15,7 @@ use App\Http\Controllers\StockLevelController;
 use App\Http\Controllers\StockMovementController;
 use App\Http\Controllers\SystemAccessController;
 use App\Http\Controllers\TradeContractController;
+use App\Services\FarmerProfileService;
 use App\Services\FinanceDashboardData;
 use App\Services\PowerBiService;
 use App\Services\WorkspaceDashboardData;
@@ -22,26 +24,77 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 Route::redirect('/', '/login')->name('home');
 
 use App\Http\Controllers\HrAuthController;
 use App\Http\Controllers\HrController;
+use Illuminate\Http\RedirectResponse;
+use Inertia\Response;
 
 Route::get('hr-login', [HrAuthController::class, 'create'])->name('hr-login');
 
 Route::middleware(['auth'])->group(function () {
-    Route::get('farmer-dashboard', function (Request $request): \Inertia\Response {
+    Route::get('employee/attendance/check-in', [EmployeeAttendanceController::class, 'create'])->name('employee.attendance.create');
+    Route::post('employee/attendance/clock', [EmployeeAttendanceController::class, 'clock'])->name('employee.attendance.clock');
+    Route::post('employee/attendance/check-in', [EmployeeAttendanceController::class, 'store'])->name('employee.attendance.store');
+    Route::get('employee/attendance/photos/{record}', [EmployeeAttendanceController::class, 'photo'])->name('employee.attendance.photo');
+    Route::get('farmer-dashboard', function (Request $request, FarmerProfileService $farmerProfiles): Response|RedirectResponse {
         abort_unless($request->user()->role === 'farmer', 403);
         $farmerId = $request->user()->farmer_id;
         abort_unless($farmerId, 403, 'Your account is not linked to a farmer profile.');
 
         $farmer = DB::table('erp_farmers')->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
             ->where('erp_farmers.id', $farmerId)
-            ->first(['erp_farmers.id', 'erp_farmers.full_name', 'erp_farmers.phone', 'erp_farmers.house_address', 'erp_farmers.barangay', 'erp_farmers.municipality', 'erp_farmers.province', 'erp_farmers.region', 'erp_farmers.postal_code', 'erp_farmers.latitude', 'erp_farmers.longitude', 'erp_farmers.status', 'erp_farmers.biometric_verified', 'erp_zones.name as zone_name']);
+            ->first(['erp_farmers.id', 'erp_farmers.full_name', 'erp_farmers.phone', 'erp_farmers.house_address', 'erp_farmers.barangay', 'erp_farmers.municipality', 'erp_farmers.province', 'erp_farmers.region', 'erp_farmers.postal_code', 'erp_farmers.latitude', 'erp_farmers.longitude', 'erp_farmers.zone_id', 'erp_farmers.status', 'erp_farmers.biometric_verified', 'erp_zones.name as zone_name']);
         abort_unless($farmer, 404);
+
+        $municipalityOptions = DB::table('erp_zones')
+            ->where('zone_group', 'Davao del Sur Municipality')
+            ->orderBy('zone_number')
+            ->pluck('name')
+            ->all();
+        $postalCodesByMunicipality = $farmerProfiles->postalCodesByMunicipality();
+        $municipalityOptions = array_values(array_map(
+            fn (string $name): array => ['name' => $name, 'postal_code' => $postalCodesByMunicipality[$name] ?? ''],
+            array_values(array_filter($municipalityOptions, fn (string $name): bool => isset($postalCodesByMunicipality[$name]))),
+        ));
+        $missingProfileFields = $farmerProfiles->missingFields($farmer);
+
+        if ($missingProfileFields === []) {
+            $assignedZoneId = $farmerProfiles->zoneAtCoordinates((float) $farmer->latitude, (float) $farmer->longitude);
+
+            if ($assignedZoneId !== null && $assignedZoneId !== (int) ($farmer->zone_id ?? 0)) {
+                DB::table('erp_farmers')->where('id', $farmerId)->update(['zone_id' => $assignedZoneId, 'updated_at' => now()]);
+                $farmer = DB::table('erp_farmers')->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
+                    ->where('erp_farmers.id', $farmerId)
+                    ->first(['erp_farmers.id', 'erp_farmers.full_name', 'erp_farmers.phone', 'erp_farmers.house_address', 'erp_farmers.barangay', 'erp_farmers.municipality', 'erp_farmers.province', 'erp_farmers.region', 'erp_farmers.postal_code', 'erp_farmers.latitude', 'erp_farmers.longitude', 'erp_farmers.zone_id', 'erp_farmers.status', 'erp_farmers.biometric_verified', 'erp_zones.name as zone_name']);
+            }
+
+            if ($assignedZoneId === null) {
+                $missingProfileFields[] = 'Farm coordinates must be inside a Davao del Sur municipality or Digos City.';
+            }
+        }
+
+        if ($missingProfileFields !== []) {
+            if ($request->query('view') !== 'profile') {
+                return to_route('farmer-dashboard', ['view' => 'profile']);
+            }
+
+            return Inertia::render('farmer-dashboard', [
+                'farmer' => $farmer,
+                'quotas' => [],
+                'offerings' => [],
+                'allocated' => 0,
+                'disbursed' => 0,
+                'missingProfileFields' => $missingProfileFields,
+                'municipalityOptions' => $municipalityOptions,
+            ]);
+        }
 
         $quotaTotals = DB::table('erp_farmer_quotas')->where('farmer_id', $farmerId)->selectRaw('COALESCE(SUM(allocated_quantity), 0) as allocated, COALESCE(SUM(disbursed_quantity), 0) as disbursed')->first();
         $quotas = DB::table('erp_farmer_quotas')->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
@@ -52,8 +105,12 @@ Route::middleware(['auth'])->group(function () {
         $offerings = DB::table('erp_subsidy_cycles')
             ->leftJoin('erp_commodities', 'erp_commodities.id', '=', 'erp_subsidy_cycles.commodity_id')
             ->whereIn('erp_subsidy_cycles.status', ['open', 'active'])
-            ->where(function ($query): void { $query->whereNull('starts_on')->orWhereDate('starts_on', '<=', now()); })
-            ->where(function ($query): void { $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', now()); })
+            ->where(function ($query): void {
+                $query->whereNull('starts_on')->orWhereDate('starts_on', '<=', now());
+            })
+            ->where(function ($query): void {
+                $query->whereNull('ends_on')->orWhereDate('ends_on', '>=', now());
+            })
             ->where('erp_subsidy_cycles.available_qty', '>', 0)
             ->whereNotExists(function ($query) use ($farmerId): void {
                 $query->select(DB::raw(1))
@@ -66,31 +123,61 @@ Route::middleware(['auth'])->group(function () {
             ->limit(10)
             ->get(['erp_subsidy_cycles.id', 'erp_subsidy_cycles.name', 'erp_subsidy_cycles.status', 'erp_subsidy_cycles.starts_on', 'erp_subsidy_cycles.ends_on', 'erp_subsidy_cycles.available_qty', 'erp_subsidy_cycles.commodity_id', 'erp_commodities.name as commodity_name']);
 
-        return Inertia::render('farmer-dashboard', compact('farmer', 'quotas', 'offerings', 'allocated', 'disbursed'));
+        return Inertia::render('farmer-dashboard', compact('farmer', 'quotas', 'offerings', 'allocated', 'disbursed', 'municipalityOptions') + ['missingProfileFields' => []]);
     })->middleware('role:farmer')->name('farmer-dashboard');
 
-    Route::patch('farmer-dashboard/profile', function (Request $request): \Illuminate\Http\RedirectResponse {
+    Route::patch('farmer-dashboard/profile', function (Request $request, FarmerProfileService $farmerProfiles): RedirectResponse {
         abort_unless($request->user()->role === 'farmer' && $request->user()->farmer_id, 403);
+        $municipalityOptions = DB::table('erp_zones')
+            ->where('zone_group', 'Davao del Sur Municipality')
+            ->pluck('name')
+            ->all();
+        $postalCodesByMunicipality = $farmerProfiles->postalCodesByMunicipality();
+        $municipalityOptions = array_values(array_filter($municipalityOptions, fn (string $name): bool => isset($postalCodesByMunicipality[$name])));
         $validated = $request->validate([
             'full_name' => ['required', 'string', 'max:255'],
-            'phone' => ['nullable', 'string', 'max:50'],
-            'house_address' => ['nullable', 'string', 'max:255'],
-            'barangay' => ['nullable', 'string', 'max:150'],
-            'municipality' => ['nullable', 'string', 'max:150'],
-            'province' => ['nullable', 'string', 'max:150'],
-            'region' => ['nullable', 'string', 'max:150'],
-            'postal_code' => ['nullable', 'string', 'max:20'],
-            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
-            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'phone' => ['required', 'string', 'max:50'],
+            'house_address' => ['required', 'string', 'max:255'],
+            'barangay' => ['required', 'string', 'max:150'],
+            'municipality' => ['required', Rule::in($municipalityOptions)],
+            'latitude' => ['required', 'numeric', 'between:-90,90'],
+            'longitude' => ['required', 'numeric', 'between:-180,180'],
         ]);
-        DB::table('erp_farmers')->where('id', $request->user()->farmer_id)->update([...$validated, 'updated_at' => now()]);
-        $request->user()->forceFill(['name' => $validated['full_name']])->save();
+        $zoneId = $farmerProfiles->zoneAtCoordinates((float) $validated['latitude'], (float) $validated['longitude']);
+
+        if ($zoneId === null) {
+            throw ValidationException::withMessages([
+                'latitude' => 'Farm coordinates must be inside a Davao del Sur municipality or Digos City.',
+            ]);
+        }
+
+        $zoneName = DB::table('erp_zones')->where('id', $zoneId)->value('name');
+
+        if ($validated['municipality'] !== $zoneName) {
+            throw ValidationException::withMessages([
+                'municipality' => 'Select the municipality or city that contains your farm coordinates.',
+            ]);
+        }
+
+        DB::transaction(function () use ($request, $validated, $zoneId, $postalCodesByMunicipality): void {
+            DB::table('erp_farmers')->where('id', $request->user()->farmer_id)->update([
+                ...$validated,
+                'province' => 'Davao del Sur',
+                'region' => 'Davao Region',
+                'postal_code' => $postalCodesByMunicipality[$validated['municipality']],
+                'zone_id' => $zoneId,
+                'updated_at' => now(),
+            ]);
+            $request->user()->forceFill(['name' => $validated['full_name']])->save();
+        });
 
         return to_route('farmer-dashboard', ['view' => 'profile'])->with('success', 'Your farmer profile was updated.');
     })->middleware('role:farmer')->name('farmer-profile.update');
 
-    Route::post('farmer-dashboard/offerings/{cycle}/request', function (Request $request, int $cycle): \Illuminate\Http\RedirectResponse {
+    Route::post('farmer-dashboard/offerings/{cycle}/request', function (Request $request, FarmerProfileService $farmerProfiles, int $cycle): RedirectResponse {
         abort_unless($request->user()->role === 'farmer' && $request->user()->farmer_id, 403);
+        $farmer = DB::table('erp_farmers')->where('id', $request->user()->farmer_id)->first();
+        abort_unless($farmer && $farmerProfiles->missingFields($farmer) === [], 403, 'Complete your profile before requesting an allocation.');
         $validated = $request->validate(['quantity' => ['required', 'numeric', 'min:1']]);
         $offering = DB::table('erp_subsidy_cycles')->where('id', $cycle)->first();
         abort_unless($offering && in_array($offering->status, ['open', 'active'], true), 404, 'Offering is not available.');
@@ -146,6 +233,10 @@ Route::middleware(['auth'])->group(function () {
         ->name('notifications.read');
     Route::post('notifications/read-all', [NotificationController::class, 'markAllRead'])
         ->name('notifications.read-all');
+    Route::post('farmers/{farmer}/profile-reminder', [NotificationController::class, 'remindFarmer'])
+        ->whereNumber('farmer')
+        ->middleware('role:manager,admin,operations_director,subsidy,subsidy_staff')
+        ->name('farmers.profile-reminder');
 
     Route::get('power-bi/embed-config', function (PowerBiService $powerBi): JsonResponse {
         try {
@@ -354,21 +445,32 @@ Route::middleware(['auth'])->group(function () {
         ]);
     })->middleware('role:executive,manager')->name('data-analytics');
 
-    Route::get('farmer-management-dashboard', function (WorkspaceDashboardData $dashboardData) {
+    Route::get('farmer-management-dashboard', function (WorkspaceDashboardData $dashboardData, FarmerProfileService $farmerProfiles) {
         $data = $dashboardData->forRole('subsidy');
         $data['newRegisteredFarmers'] = DB::table('erp_farmers')
             ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
-            ->where('erp_farmers.status', 'pending_verification')
             ->latest('erp_farmers.id')
-            ->limit(12)
-            ->get(['erp_farmers.id', 'erp_farmers.full_name', 'erp_farmers.phone', 'erp_farmers.created_at', 'erp_zones.name as zone_name'])
-            ->map(fn (object $farmer): array => [
-                'id' => $farmer->id,
-                'full_name' => $farmer->full_name,
-                'phone' => $farmer->phone,
-                'created_at' => $farmer->created_at,
-                'zone_name' => $farmer->zone_name,
-            ])->all();
+            ->limit(100)
+            ->get(['erp_farmers.id', 'erp_farmers.full_name', 'erp_farmers.phone', 'erp_farmers.house_address', 'erp_farmers.barangay', 'erp_farmers.municipality', 'erp_farmers.province', 'erp_farmers.region', 'erp_farmers.postal_code', 'erp_farmers.latitude', 'erp_farmers.longitude', 'erp_farmers.zone_id', 'erp_farmers.status', 'erp_farmers.created_at', 'erp_zones.name as zone_name'])
+            ->map(function (object $farmer) use ($farmerProfiles): array {
+                $missingFields = $farmerProfiles->missingFields($farmer);
+
+                return [
+                    'id' => $farmer->id,
+                    'full_name' => $farmer->full_name,
+                    'phone' => $farmer->phone,
+                    'created_at' => $farmer->created_at,
+                    'zone_name' => $farmer->zone_name,
+                    'profile_complete' => $missingFields === [],
+                    'missing_fields' => $missingFields,
+                    'status' => $farmer->status,
+                ];
+            })
+            ->filter(fn (array $farmer): bool => ! $farmer['profile_complete'] || $farmer['status'] === 'pending_verification')
+            ->take(12)
+            ->map(fn (array $farmer): array => collect($farmer)->except('status')->all())
+            ->values()
+            ->all();
 
         return Inertia::render('role-dashboard', ['role' => 'subsidy', ...$data]);
 
@@ -493,6 +595,14 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('role:hr,hr_employee')
         ->name('hr.attendance.store');
 
+    Route::post('hr/attendance/auto-record', [HrController::class, 'autoRecordAttendance'])
+        ->middleware('role:hr,hr_employee')
+        ->name('hr.attendance.auto-record');
+
+    Route::post('hr/attendance/clock', [HrController::class, 'clockEmployee'])
+        ->middleware('role:hr,hr_employee')
+        ->name('hr.attendance.clock');
+
     Route::post('hr/leave-requests/{id}/review', [HrController::class, 'reviewLeaveRequest'])
         ->middleware('role:hr,hr_employee')
         ->name('hr.leave-requests.review');
@@ -535,6 +645,19 @@ Route::middleware(['auth'])->group(function () {
         ->name('hr-dashboard');
 
     Route::get('farmer-registry', function () {
+        $zoneNumberColumn = Schema::hasColumn('erp_zones', 'zone_number') ? 'zone_number' : 'zone_no';
+        $cycleIdColumn = Schema::hasColumn('erp_farmer_quotas', 'subsidy_cycle_id') ? 'subsidy_cycle_id' : 'cycle_id';
+        $allocatedQuantityColumn = Schema::hasColumn('erp_farmer_quotas', 'allocated_quantity') ? 'allocated_quantity' : 'allocated_qty';
+        $disbursedQuantityColumn = Schema::hasColumn('erp_farmer_quotas', 'disbursed_quantity') ? 'disbursed_quantity' : 'disbursed_qty';
+        $quotaStatusColumn = Schema::hasColumn('erp_farmer_quotas', 'status')
+            ? 'erp_farmer_quotas.status'
+            : DB::raw("'approved' as status");
+        $commoditiesQuery = DB::table('erp_commodities')->orderBy('name');
+
+        if (Schema::hasColumn('erp_commodities', 'is_active')) {
+            $commoditiesQuery->where('is_active', true);
+        }
+
         return Inertia::render('farmer-registry', [
             'farmers' => DB::table('erp_farmers')
                 ->leftJoin('erp_zones', 'erp_zones.id', '=', 'erp_farmers.zone_id')
@@ -550,55 +673,66 @@ Route::middleware(['auth'])->group(function () {
                     'erp_farmers.biometric_verified',
                     'erp_zones.name as zone_name',
                 ]),
-            'zones' => DB::table('erp_zones')->orderBy('zone_number')->get(['id', 'name']),
+            'zones' => DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->orderBy('zone_number')->get(['id', 'name']),
             'quotaFarmers' => DB::table('erp_farmers')->orderBy('full_name')->get(['id', 'full_name', 'national_id']),
-            'quotaCommodities' => DB::table('erp_commodities')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'grade']),
+            'quotaCommodities' => $commoditiesQuery->get(['id', 'name', 'category', 'grade']),
             'subsidyCycles' => DB::table('erp_subsidy_cycles')->orderByDesc('id')->get(['id', 'name']),
             'registryMetrics' => [
                 'registeredFarmers' => DB::table('erp_farmers')->count(),
-                'quotaDisbursed' => DB::table('erp_farmer_quotas')->sum('disbursed_quantity'),
+                'quotaDisbursed' => DB::table('erp_farmer_quotas')->sum($disbursedQuantityColumn),
                 'activeQuotaRecords' => DB::table('erp_farmer_quotas')->count(),
-                'quotaAllocated' => DB::table('erp_farmer_quotas')->sum('allocated_quantity'),
+                'quotaAllocated' => DB::table('erp_farmer_quotas')->sum($allocatedQuantityColumn),
             ],
             'quotaLedger' => DB::table('erp_farmer_quotas')
                 ->join('erp_farmers', 'erp_farmers.id', '=', 'erp_farmer_quotas.farmer_id')
                 ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_farmer_quotas.commodity_id')
-                ->join('erp_subsidy_cycles', 'erp_subsidy_cycles.id', '=', 'erp_farmer_quotas.subsidy_cycle_id')
+                ->join('erp_subsidy_cycles', 'erp_subsidy_cycles.id', '=', 'erp_farmer_quotas.'.$cycleIdColumn)
                 ->orderByDesc('erp_farmer_quotas.id')
                 ->limit(200)
                 ->get([
                     'erp_farmer_quotas.id',
                     'erp_farmer_quotas.farmer_id',
-                    'erp_farmer_quotas.subsidy_cycle_id',
+                    'erp_farmer_quotas.'.$cycleIdColumn.' as subsidy_cycle_id',
                     'erp_farmer_quotas.commodity_id',
                     'erp_farmers.full_name as farmer_name',
                     'erp_farmers.national_id',
                     'erp_commodities.name as commodity_name',
                     'erp_subsidy_cycles.name as cycle_name',
-                    'erp_farmer_quotas.allocated_quantity',
-                    'erp_farmer_quotas.disbursed_quantity',
+                    'erp_farmer_quotas.'.$allocatedQuantityColumn.' as allocated_quantity',
+                    'erp_farmer_quotas.'.$disbursedQuantityColumn.' as disbursed_quantity',
+                    $quotaStatusColumn,
                 ]),
         ]);
     })->middleware('role:executive,manager,admin,operations_director,subsidy,subsidy_staff')->name('farmer-registry');
 
     Route::get('subsidy-allocations', function () {
+        $hasOfferingCommodity = Schema::hasColumn('erp_subsidy_cycles', 'commodity_id');
+        $hasAvailableQuantity = Schema::hasColumn('erp_subsidy_cycles', 'available_qty');
+        $allocationsQuery = DB::table('erp_subsidy_cycles')->orderByDesc('erp_subsidy_cycles.id')->limit(200);
+        $allocationColumns = [
+            'erp_subsidy_cycles.id',
+            'erp_subsidy_cycles.name',
+            $hasOfferingCommodity ? 'erp_subsidy_cycles.commodity_id' : DB::raw('NULL as commodity_id'),
+            'erp_subsidy_cycles.fiscal_period',
+            'erp_subsidy_cycles.starts_on',
+            'erp_subsidy_cycles.ends_on',
+            'erp_subsidy_cycles.status',
+            $hasAvailableQuantity ? 'erp_subsidy_cycles.available_qty' : DB::raw('NULL as available_qty'),
+            $hasOfferingCommodity ? 'erp_commodities.name as commodity_name' : DB::raw('NULL as commodity_name'),
+        ];
+        $commoditiesQuery = DB::table('erp_commodities');
+
+        if ($hasOfferingCommodity) {
+            $allocationsQuery->leftJoin('erp_commodities', 'erp_commodities.id', '=', 'erp_subsidy_cycles.commodity_id');
+        }
+
+        if (Schema::hasColumn('erp_commodities', 'is_active')) {
+            $commoditiesQuery->where('is_active', true);
+        }
+
         return Inertia::render('subsidy-allocations', [
-            'allocations' => DB::table('erp_subsidy_cycles')
-                ->leftJoin('erp_commodities', 'erp_commodities.id', '=', 'erp_subsidy_cycles.commodity_id')
-                ->orderByDesc('erp_subsidy_cycles.id')
-                ->limit(200)
-                ->get([
-                    'erp_subsidy_cycles.id',
-                    'erp_subsidy_cycles.name',
-                    'erp_subsidy_cycles.commodity_id',
-                    'erp_subsidy_cycles.fiscal_period',
-                    'erp_subsidy_cycles.starts_on',
-                    'erp_subsidy_cycles.ends_on',
-                    'erp_subsidy_cycles.status',
-                    'erp_subsidy_cycles.available_qty',
-                    'erp_commodities.name as commodity_name',
-                ]),
-            'commodities' => DB::table('erp_commodities')->where('category', 'fertilizer')->where('is_active', true)->orderBy('name')->get(['id', 'name']),
+            'allocations' => $allocationsQuery->get($allocationColumns),
+            'commodities' => $commoditiesQuery->orderBy('name')->get(['id', 'name', 'category', 'grade']),
             'cycles' => DB::table('erp_subsidy_cycles')->orderByDesc('id')->get(['id', 'name', 'status']),
         ]);
     })->middleware('role:manager,subsidy,subsidy_staff')->name('subsidy-allocations');
@@ -607,11 +741,19 @@ Route::middleware(['auth'])->group(function () {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'fiscal_period' => ['nullable', 'string', 'max:100'],
-            'commodity_id' => ['required', 'integer', Rule::exists('erp_commodities', 'id')->where(fn ($query) => $query->where('category', 'fertilizer')->where('is_active', true))],
+            'commodity_id' => [
+                'required',
+                'integer',
+                Rule::exists('erp_commodities', 'id')->where(function ($query): void {
+                    if (Schema::hasColumn('erp_commodities', 'is_active')) {
+                        $query->where('is_active', true);
+                    }
+                }),
+            ],
             'starts_on' => ['required', 'date'],
             'ends_on' => ['required', 'date', 'after_or_equal:starts_on'],
             'available_qty' => ['required', 'numeric', 'min:0.01'],
-            'status' => ['required', Rule::in(['planned', 'open', 'closed'])],
+            'status' => ['required', Rule::in(['planned', 'open', 'active', 'closed'])],
         ]);
 
         DB::table('erp_subsidy_cycles')->insert($validated);
@@ -625,11 +767,19 @@ Route::middleware(['auth'])->group(function () {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'fiscal_period' => ['nullable', 'string', 'max:100'],
-            'commodity_id' => ['required', 'integer', Rule::exists('erp_commodities', 'id')->where(fn ($query) => $query->where('category', 'fertilizer')->where('is_active', true))],
+            'commodity_id' => [
+                'required',
+                'integer',
+                Rule::exists('erp_commodities', 'id')->where(function ($query): void {
+                    if (Schema::hasColumn('erp_commodities', 'is_active')) {
+                        $query->where('is_active', true);
+                    }
+                }),
+            ],
             'starts_on' => ['required', 'date'],
             'ends_on' => ['required', 'date', 'after_or_equal:starts_on'],
             'available_qty' => ['required', 'numeric', 'min:0.01'],
-            'status' => ['required', Rule::in(['planned', 'open', 'closed'])],
+            'status' => ['required', Rule::in(['planned', 'open', 'active', 'closed'])],
         ]);
 
         abort_if(! DB::table('erp_subsidy_cycles')->where('id', $id)->exists(), 404, 'Subsidy offering not found.');
@@ -644,9 +794,11 @@ Route::middleware(['auth'])->group(function () {
     })->middleware('role:manager,subsidy,subsidy_staff')->name('subsidy-allocations.update');
 
     Route::delete('subsidy-allocations/{id}', function (int $id) {
+        $cycleIdColumn = Schema::hasColumn('erp_farmer_quotas', 'subsidy_cycle_id') ? 'subsidy_cycle_id' : 'cycle_id';
+
         abort_if(! DB::table('erp_subsidy_cycles')->where('id', $id)->exists(), 404, 'Subsidy offering not found.');
 
-        if (DB::table('erp_farmer_quotas')->where('subsidy_cycle_id', $id)->exists()) {
+        if (DB::table('erp_farmer_quotas')->where($cycleIdColumn, $id)->exists()) {
             return redirect()
                 ->route('subsidy-allocations')
                 ->withErrors([
@@ -665,6 +817,10 @@ Route::middleware(['auth'])->group(function () {
 
     // disbursement records
     Route::get('disbursement-records', function () {
+        $cycleIdColumn = Schema::hasColumn('erp_farmer_quotas', 'subsidy_cycle_id') ? 'subsidy_cycle_id' : 'cycle_id';
+        $allocatedQuantityColumn = Schema::hasColumn('erp_farmer_quotas', 'allocated_quantity') ? 'allocated_quantity' : 'allocated_qty';
+        $disbursedQuantityColumn = Schema::hasColumn('erp_farmer_quotas', 'disbursed_quantity') ? 'disbursed_quantity' : 'disbursed_qty';
+
         return Inertia::render('disbursement-records', [
             'allocations' => DB::table('erp_farmer_quotas')
                 ->join(
@@ -683,22 +839,22 @@ Route::middleware(['auth'])->group(function () {
                     'erp_subsidy_cycles',
                     'erp_subsidy_cycles.id',
                     '=',
-                    'erp_farmer_quotas.subsidy_cycle_id'
+                    'erp_farmer_quotas.'.$cycleIdColumn
                 )
                 ->orderByDesc('erp_farmer_quotas.id')
                 ->limit(200)
                 ->get([
                     'erp_farmer_quotas.id',
                     'erp_farmer_quotas.farmer_id',
-                    'erp_farmer_quotas.subsidy_cycle_id',
+                    'erp_farmer_quotas.'.$cycleIdColumn.' as subsidy_cycle_id',
                     'erp_farmer_quotas.commodity_id',
                     'erp_farmers.full_name as farmer_name',
                     'erp_farmers.national_id',
                     'erp_commodities.name as commodity_name',
                     'erp_commodities.unit as commodity_unit',
                     'erp_subsidy_cycles.name as cycle_name',
-                    'erp_farmer_quotas.allocated_quantity',
-                    'erp_farmer_quotas.disbursed_quantity',
+                    'erp_farmer_quotas.'.$allocatedQuantityColumn.' as allocated_quantity',
+                    'erp_farmer_quotas.'.$disbursedQuantityColumn.' as disbursed_quantity',
                 ]),
         ]);
     })->middleware('role:manager,subsidy,subsidy_staff')->name('disbursement-records');
@@ -769,9 +925,10 @@ Route::middleware(['auth'])->group(function () {
 
         return Inertia::render('inventory-warehouses', [
             'inventoryMetrics' => [
-                'stockOnHand' => DB::table('erp_stock_levels')->sum('on_hand_quantity'),
-                'incomingStock' => $incomingStock,
-                'outgoingStock' => $outgoingStock,
+                'stockOnHand' => DB::table('erp_stock_levels')
+                    ->join('erp_commodities', 'erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                    ->where('erp_commodities.unit', 'MT')
+                    ->sum('erp_stock_levels.on_hand_quantity'),
                 'reorderAlerts' => DB::table('erp_stock_levels')->where('status', 'reorder_due')->count(),
                 'batchCount' => DB::table('erp_stock_batches')->count(),
                 'depotCount' => DB::table('erp_depots')->count(),
@@ -790,21 +947,30 @@ Route::middleware(['auth'])->group(function () {
                     'erp_stock_levels.commodity_id',
                     'erp_commodities.sku',
                     'erp_commodities.name as commodity_name',
+                    'erp_commodities.category',
+                    'erp_commodities.unit',
                     'erp_depots.name as depot_name',
-                    'erp_stock_batches.lot_number',
-                    'erp_stock_levels.on_hand_quantity',
-                    'erp_stock_levels.capacity_quantity',
-                    'erp_stock_levels.reorder_threshold',
-                    'erp_stock_levels.out_of_stock_threshold',
+                    'erp_stock_batches.lot_number as lot_no',
+                    'erp_stock_batches.supplier_name',
+                    'erp_stock_batches.received_at',
+                    'erp_stock_batches.expires_on',
+                    'erp_stock_levels.on_hand_quantity as on_hand_qty',
+                    'erp_stock_levels.capacity_quantity as capacity_qty',
+                    'erp_stock_levels.reorder_threshold as reorder_point',
                     'erp_stock_levels.runway_days',
                     'erp_stock_levels.status',
                 ]),
             'depots' => DB::table('erp_depots')->orderBy('name')->get(['id', 'name', 'capacity_mt']),
+            'zoneBoundaries' => DB::table('erp_zones')->where('zone_group', 'Davao del Sur Municipality')->orderBy('zone_number')->get(['id', 'name']),
             'depotUtilization' => DB::table('erp_depots')
                 ->leftJoin('erp_stock_levels', 'erp_stock_levels.depot_id', '=', 'erp_depots.id')
+                ->leftJoin('erp_commodities', function ($join): void {
+                    $join->on('erp_commodities.id', '=', 'erp_stock_levels.commodity_id')
+                        ->where('erp_commodities.unit', '=', 'MT');
+                })
                 ->groupBy('erp_depots.id', 'erp_depots.name', 'erp_depots.capacity_mt')
                 ->orderBy('erp_depots.name')
-                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(erp_stock_levels.on_hand_quantity), 0) as on_hand_quantity')
+                ->selectRaw('erp_depots.id, erp_depots.name, erp_depots.capacity_mt, COALESCE(SUM(CASE WHEN erp_commodities.id IS NOT NULL THEN erp_stock_levels.on_hand_quantity ELSE 0 END), 0) as on_hand_quantity')
                 ->get()
                 ->map(fn (object $depot): array => [
                     'id' => (int) $depot->id,
@@ -846,7 +1012,10 @@ Route::middleware(['auth'])->group(function () {
                     'erp_audit_events.target_id',
                     'users.name as user_name',
                 ]),
-            'commodities' => DB::table('erp_commodities')->where('is_active', true)->orderBy('name')->get(['id', 'name', 'sku']),
+            'commodities' => DB::table('erp_commodities')
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'sku', 'category', 'unit']),
             'commodityRecords' => DB::table('erp_commodities')
                 ->orderBy('name')
                 ->get(['id', 'sku', 'name', 'category', 'grade', 'unit', 'is_hazardous', 'is_active'])
@@ -855,7 +1024,9 @@ Route::middleware(['auth'])->group(function () {
                     'approval_status' => $commodity->is_active ? 'Approved' : 'Pending approval',
                 ])
                 ->all(),
-            'batches' => DB::table('erp_stock_batches')->orderByDesc('id')->get(['id', 'lot_number', 'commodity_id']),
+            'batches' => DB::table('erp_stock_batches')
+                ->orderByDesc('id')
+                ->get(['id', 'lot_number as lot_no', 'commodity_id']),
         ]);
     })->middleware('role:executive,manager,admin,operations_director,inventory,inventory_staff,subsidy,subsidy_staff,field_operations,field_operations_staff,sales,sales_staff')->name('inventory-warehouses');
 

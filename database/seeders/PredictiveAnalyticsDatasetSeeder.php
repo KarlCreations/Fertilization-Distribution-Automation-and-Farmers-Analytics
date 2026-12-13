@@ -13,6 +13,12 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
      */
     public function run(): void
     {
+        if (! app()->environment('local')) {
+            $this->command?->warn('Predictive analytics sample data is only seeded in the local environment.');
+
+            return;
+        }
+
         if (DB::table('erp_audit_events')->where('module', 'predictive_dataset')->exists()) {
             $this->command?->info('Predictive analytics dataset already exists; no rows were added.');
 
@@ -33,12 +39,15 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
         }
 
         $now = now();
-        $startMonth = CarbonImmutable::now()->subMonths(59)->startOfMonth();
+        $startMonth = CarbonImmutable::now()->subMonths(11)->startOfMonth();
         $sales = [];
 
-        for ($month = 0; $month < 60; $month++) {
+        for ($month = 0; $month < 12; $month++) {
             $period = $startMonth->addMonths($month);
             $seasonalFactor = 1 + (sin(($month % 12) / 12 * 2 * pi()) * 0.18);
+            $latestAllowedDayOffset = $period->format('Y-m') === now()->format('Y-m')
+                ? max(0, now()->day - 1)
+                : 25;
 
             for ($record = 0; $record < 12; $record++) {
                 $quantity = round((18 + (($month * 7 + $record * 11) % 38)) * $seasonalFactor, 2);
@@ -48,7 +57,7 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
                 $paidAmount = $paymentStatus === 'paid' ? $totalAmount : round($totalAmount * 0.45, 2);
 
                 $sales[] = [
-                    'sale_date' => $period->addDays(($record * 2) % 26)->toDateString(),
+                    'sale_date' => $period->addDays(min(($record * 2) % 26, $latestAllowedDayOffset))->toDateString(),
                     'farmer_id' => $farmerIds[($month * 12 + $record) % $farmerIds->count()],
                     'commodity_id' => $commodityIds[($month + $record) % $commodityIds->count()],
                     'depot_id' => $depotIds[($month + $record) % $depotIds->count()],
@@ -72,12 +81,15 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
 
         $expenses = [];
         $expenseCategories = ['Logistics', 'Warehouse operations', 'Field programs', 'Equipment maintenance', 'Staff development'];
-        for ($month = 0; $month < 60; $month++) {
+        for ($month = 0; $month < 12; $month++) {
             $period = $startMonth->addMonths($month);
+            $latestAllowedDayOffset = $period->format('Y-m') === now()->format('Y-m')
+                ? max(0, now()->day - 1)
+                : 25;
             for ($record = 0; $record < 3; $record++) {
                 $amount = round(42000 + (($month * 1730 + $record * 6100) % 68000), 2);
                 $expenses[] = [
-                    'expense_date' => $period->addDays(5 + ($record * 7))->toDateString(),
+                    'expense_date' => $period->addDays(min(5 + ($record * 7), $latestAllowedDayOffset))->toDateString(),
                     'category' => $expenseCategories[($month + $record) % count($expenseCategories)],
                     'description' => 'Monthly operating expense for '.strtolower($expenseCategories[($month + $record) % count($expenseCategories)]),
                     'vendor' => 'Approved service provider '.(($month + $record) % 8 + 1),
@@ -93,10 +105,30 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
             DB::table('erp_expenses')->insert($chunk);
         }
 
+        $contracts = [];
+        for ($month = 0; $month < 12; $month++) {
+            $commodityId = $commodityIds[$month % $commodityIds->count()];
+            $contracts[] = [
+                'contract_ref' => sprintf('ANALYTICS-%s-%02d', CarbonImmutable::now()->format('Y'), $month + 1),
+                'commodity_id' => $commodityId,
+                'contract_type' => $month % 2 === 0 ? 'domestic' : 'export',
+                'status' => $month % 4 === 0 ? 'draft' : 'active',
+                'volume_quantity' => 180 + (($month * 37) % 140),
+                'price_per_unit' => 27500 + ($month * 325),
+                'counterparty' => 'Regional sugar partner '.(($month % 6) + 1),
+                'created_by' => $userIds[$month % $userIds->count()],
+                'created_at' => $startMonth->addMonths($month)->addDays(3)->toDateTimeString(),
+                'updated_at' => $now,
+            ];
+        }
+        foreach (array_chunk($contracts, 50) as $chunk) {
+            DB::table('erp_trade_contracts')->insert($chunk);
+        }
+
         $attendance = [];
-        $attendanceStart = CarbonImmutable::now()->subDays(180);
+        $attendanceStart = CarbonImmutable::now()->subDays(365);
         foreach ($employees->take(20) as $employee) {
-            for ($day = 0; $day < 180; $day++) {
+            for ($day = 0; $day < 365; $day++) {
                 $date = $attendanceStart->addDays($day);
                 $status = (($employee->id + $day) % 29 === 0) ? 'absent' : ((($employee->id + $day) % 17 === 0) ? 'late' : 'present');
                 $attendance[] = [
@@ -116,8 +148,8 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
         }
 
         $activities = [];
-        for ($index = 0; $index < 180; $index++) {
-            $scheduledAt = CarbonImmutable::now()->subDays(180)->addDays($index);
+        for ($index = 0; $index < 365; $index++) {
+            $scheduledAt = CarbonImmutable::now()->subDays(365)->addDays($index);
             $status = $index % 9 === 0 ? 'pending' : 'completed';
             $activities[] = [
                 'farmer_id' => $farmerIds[$index % $farmerIds->count()],
@@ -142,10 +174,11 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
             'action' => 'seeded',
             'module' => 'predictive_dataset',
             'target_type' => 'analytics_dataset',
-            'target_id' => 'historical-60-months',
+            'target_id' => 'historical-12-months',
             'payload' => json_encode([
                 'sales' => count($sales),
                 'expenses' => count($expenses),
+                'contracts' => count($contracts),
                 'attendance' => count($attendance),
                 'field_activities' => count($activities),
             ], JSON_THROW_ON_ERROR),
@@ -153,6 +186,6 @@ class PredictiveAnalyticsDatasetSeeder extends Seeder
             'updated_at' => $now,
         ]);
 
-        $this->command?->info(sprintf('Added %d sales, %d expenses, %d attendance records, and %d field activities.', count($sales), count($expenses), count($attendance), count($activities)));
+        $this->command?->info(sprintf('Added %d sales, %d expenses, %d contracts, %d attendance records, and %d field activities.', count($sales), count($expenses), count($contracts), count($attendance), count($activities)));
     }
 }

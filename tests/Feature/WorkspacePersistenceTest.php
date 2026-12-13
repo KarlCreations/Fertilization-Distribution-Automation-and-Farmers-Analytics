@@ -2,8 +2,10 @@
 
 use App\Models\User;
 use Database\Seeders\ErpSampleDataSeeder;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 
 it('shows live SQLite data on the farmer management dashboard', function () {
@@ -95,6 +97,131 @@ it('sends field operations staff to their personal assignment screen', function 
 
     $this->get(route('field-operations-dashboard'))
         ->assertRedirect(route('field-activities.index', absolute: false));
+});
+
+it('renders every subsidy workspace link including field activities', function () {
+    $user = User::factory()->create(['role' => 'subsidy']);
+
+    foreach ([
+        ['farmer-management-dashboard', 'role-dashboard'],
+        ['farmer-registry', 'farmer-registry'],
+        ['subsidy-allocations', 'subsidy-allocations'],
+        ['disbursement-records', 'disbursement-records'],
+        ['field-activities.index', 'field-activities'],
+        ['employee-requests', 'employee-requests'],
+        ['hr-settings', 'hr-settings'],
+    ] as [$routeName, $component]) {
+        $response = $this->actingAs($user)->get(route($routeName));
+
+        $this->assertSame(200, $response->status(), "Workspace route {$routeName} returned {$response->status()}: ".$response->getContent());
+        $response->assertInertia(fn (Assert $page) => $page->component($component));
+    }
+});
+
+it('allows subsidy staff to schedule field activities', function () {
+    $farmerId = DB::table('erp_farmers')->insertGetId([
+        'national_id' => 'FIELD-FARMER-001',
+        'full_name' => 'Field Activity Farmer',
+    ]);
+
+    $this->actingAs(User::factory()->create(['role' => 'subsidy']))
+        ->from(route('field-activities.index'))
+        ->post(route('field-activities.store'), [
+            'farmer_id' => $farmerId,
+            'activity_type' => 'farmer_verification',
+            'scheduled_at' => '2026-12-08 09:00:00',
+        ])
+        ->assertRedirect(route('field-activities.index'))
+        ->assertSessionHas('success', 'Field activity scheduled successfully.');
+
+    $this->assertDatabaseHas('erp_field_activities', [
+        'farmer_id' => $farmerId,
+        'activity_type' => 'farmer_verification',
+        'status' => 'pending',
+    ]);
+});
+
+it('lets field staff request and receive review of completed activity edits', function () {
+    $fieldUser = User::factory()->create(['role' => 'field_operations_staff']);
+    $subsidyUser = User::factory()->create(['role' => 'subsidy']);
+    $farmerId = DB::table('erp_farmers')->insertGetId([
+        'national_id' => 'FIELD-FARMER-002',
+        'full_name' => 'Inspection Farmer',
+    ]);
+    $employeeId = DB::table('erp_employees')->insertGetId([
+        'user_id' => $fieldUser->id,
+        'employee_code' => 'FIELD-EMP-001',
+        'department' => 'Field Operations',
+        'position' => 'Field Officer',
+        'is_active' => true,
+    ]);
+    $activityId = DB::table('erp_field_activities')->insertGetId([
+        'farmer_id' => $farmerId,
+        'assigned_employee_id' => $employeeId,
+        'activity_type' => 'farm_inspection',
+        'status' => 'completed',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($fieldUser)
+        ->from(route('field-activities.index'))
+        ->post(route('field-activities.edit-request', $activityId), [
+            'inspection_notes' => 'Updated inspection notes',
+            'result' => 'Healthy crop',
+            'season_progress' => 80,
+        ])
+        ->assertRedirect(route('field-activities.index'));
+
+    $editRequestId = DB::table('erp_field_activity_edit_requests')
+        ->where('activity_id', $activityId)
+        ->value('id');
+
+    $this->actingAs($subsidyUser)
+        ->from(route('field-activities.index'))
+        ->patch(route('field-activities.edit-request.review', $editRequestId), [
+            'status' => 'approved',
+            'review_notes' => 'Approved after review',
+        ])
+        ->assertRedirect(route('field-activities.index'));
+
+    $this->assertDatabaseHas('erp_field_activity_edit_requests', [
+        'id' => $editRequestId,
+        'status' => 'approved',
+        'reviewed_by' => $subsidyUser->id,
+    ]);
+    $this->assertDatabaseHas('erp_field_activities', [
+        'id' => $activityId,
+        'inspection_notes' => 'Updated inspection notes',
+        'result' => 'Healthy crop',
+        'season_progress' => 80,
+    ]);
+
+    $this->actingAs($fieldUser)
+        ->from(route('field-activities.index'))
+        ->patch(route('field-activities.update', $activityId), [
+            'status' => 'completed',
+            'inspection_notes' => 'Final inspection notes',
+            'result' => 'Ready for next stage',
+            'season_progress' => 85,
+            'lot_title' => 'North field',
+            'crop_type' => 'Rice',
+            'farm_area_hectares' => 4.25,
+            'farm_latitude' => 14.5995,
+            'farm_longitude' => 120.9842,
+        ])
+        ->assertRedirect(route('field-activities.index'));
+
+    $this->assertDatabaseHas('erp_field_activities', [
+        'id' => $activityId,
+        'status' => 'completed',
+        'inspection_notes' => 'Final inspection notes',
+        'result' => 'Ready for next stage',
+        'season_progress' => 85,
+        'lot_title' => 'North field',
+        'crop_type' => 'Rice',
+        'farm_area_hectares' => 4.25,
+    ]);
 });
 
 it('limits field employees to their own assignment window and blocks assignment creation', function () {
@@ -418,6 +545,7 @@ it('creates updates and deletes employee assignments in SQLite', function () {
 });
 
 it('creates updates and deletes farmer quotas while enforcing distribution limits', function () {
+    DB::table('erp_roles')->where('code', 'manager')->delete();
     $this->seed(ErpSampleDataSeeder::class);
     $this->actingAs(User::factory()->create(['role' => 'subsidy']));
     $farmerId = DB::table('erp_farmers')->orderBy('id')->value('id');
@@ -430,17 +558,19 @@ it('creates updates and deletes farmer quotas while enforcing distribution limit
         'commodity_id' => $commodityId,
         'allocated_quantity' => 80,
         'disbursed_quantity' => 20,
+        'status' => 'pending',
     ];
 
     $this->post(route('farmer-quotas.store'), $payload)->assertRedirect(route('farmer-registry'));
     $quotaId = DB::table('erp_farmer_quotas')->where('farmer_id', $farmerId)->where('commodity_id', $commodityId)->value('id');
-    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_quantity' => 80, 'disbursed_quantity' => 20]);
+    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_quantity' => 80, 'disbursed_quantity' => 20, 'status' => 'pending']);
     $this->assertDatabaseHas('erp_audit_events', ['action' => 'created', 'module' => 'subsidy', 'target_id' => (string) $quotaId]);
 
     $payload['allocated_quantity'] = 120;
     $payload['disbursed_quantity'] = 40;
+    $payload['status'] = 'approved';
     $this->put(route('farmer-quotas.update', $quotaId), $payload)->assertRedirect(route('farmer-registry'));
-    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_quantity' => 120, 'disbursed_quantity' => 40]);
+    $this->assertDatabaseHas('erp_farmer_quotas', ['id' => $quotaId, 'allocated_quantity' => 120, 'disbursed_quantity' => 40, 'status' => 'approved']);
 
     $payload['disbursed_quantity'] = 121;
     $this->from(route('farmer-registry'))
@@ -450,6 +580,90 @@ it('creates updates and deletes farmer quotas while enforcing distribution limit
 
     $this->delete(route('farmer-quotas.destroy', $quotaId))->assertRedirect(route('farmer-registry'));
     $this->assertDatabaseMissing('erp_farmer_quotas', ['id' => $quotaId]);
+});
+
+it('allows subsidy staff to select and allocate commodities outside fertilizer', function () {
+    DB::table('erp_roles')->where('code', 'manager')->delete();
+    $this->seed(ErpSampleDataSeeder::class);
+    $user = User::factory()->create(['role' => 'subsidy']);
+    $farmerId = DB::table('erp_farmers')->orderBy('id')->value('id');
+    $cycleId = DB::table('erp_subsidy_cycles')->value('id');
+    $commodityId = DB::table('erp_commodities')->insertGetId([
+        'sku' => 'SEED-QUOTA-001',
+        'name' => 'Vegetable Seeds',
+        'category' => 'seeds',
+        'grade' => null,
+        'unit' => 'MT',
+        'is_hazardous' => false,
+        'is_active' => true,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('farmer-registry'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('quotaCommodities', fn ($commodities): bool => $commodities->contains('id', $commodityId)));
+
+    $this->post(route('farmer-quotas.store'), [
+        'farmer_id' => $farmerId,
+        'subsidy_cycle_id' => $cycleId,
+        'commodity_id' => $commodityId,
+        'allocated_quantity' => 25,
+        'disbursed_quantity' => 0,
+        'status' => 'pending',
+    ])->assertRedirect(route('farmer-registry'));
+
+    $this->assertDatabaseHas('erp_farmer_quotas', [
+        'farmer_id' => $farmerId,
+        'subsidy_cycle_id' => $cycleId,
+        'commodity_id' => $commodityId,
+        'allocated_quantity' => 25,
+        'disbursed_quantity' => 0,
+        'status' => 'pending',
+    ]);
+});
+
+it('creates farmer quotas with legacy ERP columns and commodities without an active flag', function () {
+    DB::table('erp_roles')->where('code', 'manager')->delete();
+    $this->seed(ErpSampleDataSeeder::class);
+    $this->actingAs(User::factory()->create(['role' => 'subsidy']));
+
+    Schema::table('erp_farmer_quotas', function (Blueprint $table): void {
+        $table->renameColumn('subsidy_cycle_id', 'cycle_id');
+        $table->renameColumn('allocated_quantity', 'allocated_qty');
+        $table->renameColumn('disbursed_quantity', 'disbursed_qty');
+    });
+    Schema::table('erp_commodities', function (Blueprint $table): void {
+        $table->dropColumn('is_active');
+    });
+
+    $farmerId = DB::table('erp_farmers')->orderBy('id')->value('id');
+    $cycleId = DB::table('erp_subsidy_cycles')->value('id');
+    $commodityId = DB::table('erp_commodities')->where('category', 'fertilizer')->orderByDesc('id')->value('id');
+    $payload = [
+        'farmer_id' => $farmerId,
+        'subsidy_cycle_id' => $cycleId,
+        'commodity_id' => $commodityId,
+        'allocated_quantity' => 75,
+        'disbursed_quantity' => 15,
+        'status' => 'pending',
+    ];
+
+    $this->post(route('farmer-quotas.store'), $payload)->assertRedirect(route('farmer-registry'));
+
+    $this->assertDatabaseHas('erp_farmer_quotas', [
+        'farmer_id' => $farmerId,
+        'cycle_id' => $cycleId,
+        'commodity_id' => $commodityId,
+        'allocated_qty' => 75,
+        'disbursed_qty' => 15,
+        'status' => 'pending',
+    ]);
+
+    $this->get(route('farmer-registry'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('quotaLedger.0.status', 'pending'));
 });
 
 it('creates updates and safely deletes commodities in SQLite', function () {
@@ -484,6 +698,7 @@ it('creates updates and safely deletes commodities in SQLite', function () {
 });
 
 it('opens time-limited subsidy offerings without assigning them to farmers', function () {
+    DB::table('erp_roles')->where('code', 'manager')->delete();
     $this->seed(ErpSampleDataSeeder::class);
     $this->actingAs(User::factory()->create(['role' => 'subsidy']));
 
@@ -496,6 +711,7 @@ it('opens time-limited subsidy offerings without assigning them to farmers', fun
         'available_qty' => 500,
         'status' => 'open',
     ];
+    $commodityName = DB::table('erp_commodities')->where('id', $payload['commodity_id'])->value('name');
 
     $this->post(route('subsidy-allocations.store'), $payload)->assertRedirect(route('subsidy-allocations'));
     $offeringId = DB::table('erp_subsidy_cycles')->where('name', $payload['name'])->value('id');
@@ -512,7 +728,72 @@ it('opens time-limited subsidy offerings without assigning them to farmers', fun
         ->assertInertia(fn (Assert $page) => $page
             ->component('subsidy-allocations')
             ->where('allocations.0.name', $payload['name'])
-            ->where('allocations.0.commodity_name', 'Fertilizer Product 1'));
+            ->where('allocations.0.commodity_name', $commodityName));
+});
+
+it('opens and updates an offering for a non-fertilizer commodity without an active flag', function () {
+    DB::table('erp_roles')->where('code', 'manager')->delete();
+    $this->seed(ErpSampleDataSeeder::class);
+    $user = User::factory()->create(['role' => 'subsidy']);
+    Schema::table('erp_commodities', function (Blueprint $table): void {
+        $table->dropColumn('is_active');
+    });
+
+    $commodityId = DB::table('erp_commodities')
+        ->where('category', 'sugar_product')
+        ->value('id');
+    $payload = [
+        'name' => 'Community Seed Support',
+        'fiscal_period' => '2026 Planting Season',
+        'commodity_id' => $commodityId,
+        'starts_on' => '2026-12-08',
+        'ends_on' => '2026-12-31',
+        'available_qty' => 125,
+        'status' => 'open',
+    ];
+
+    $this->actingAs($user)
+        ->get(route('subsidy-allocations'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('commodities', fn ($commodities): bool => $commodities->contains('id', $commodityId)));
+
+    $this->post(route('subsidy-allocations.store'), $payload)
+        ->assertRedirect(route('subsidy-allocations'))
+        ->assertSessionHas('success', 'Subsidy offering opened successfully.');
+    $offeringId = DB::table('erp_subsidy_cycles')
+        ->where('name', $payload['name'])
+        ->value('id');
+
+    $this->assertDatabaseHas('erp_subsidy_cycles', [
+        'id' => $offeringId,
+        'commodity_id' => $commodityId,
+        'available_qty' => 125,
+        'status' => 'open',
+    ]);
+
+    $payload['available_qty'] = 100;
+    $payload['status'] = 'active';
+    $this->put(route('subsidy-allocations.update', $offeringId), $payload)
+        ->assertRedirect(route('subsidy-allocations'))
+        ->assertSessionHas('success', 'Subsidy offering updated successfully.');
+
+    $this->assertDatabaseHas('erp_subsidy_cycles', [
+        'id' => $offeringId,
+        'available_qty' => 100,
+        'status' => 'active',
+    ]);
+
+    $this->get(route('subsidy-allocations'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('allocations.0.name', $payload['name'])
+            ->where('allocations.0.commodity_id', $commodityId)
+            ->where('allocations.0.available_qty', 100));
+
+    $this->delete(route('subsidy-allocations.destroy', $offeringId))
+        ->assertRedirect(route('subsidy-allocations'))
+        ->assertSessionHas('success', 'Subsidy offering deleted successfully.');
+
+    $this->assertDatabaseMissing('erp_subsidy_cycles', ['id' => $offeringId]);
 });
 
 it('forbids users without a sales role from changing contracts', function () {
@@ -575,6 +856,123 @@ it('renders all primary workspace screens for their authorized roles', function 
             ->get(route($routeName))
             ->assertInertia(fn (Assert $page) => $page->component($component));
     }
+});
+
+it('renders subsidy workspace pages with current or legacy ERP column names', function () {
+    $commodityId = DB::table('erp_commodities')->insertGetId([
+        'sku' => 'LEGACY-FERT-001',
+        'name' => 'Legacy Urea',
+        'category' => 'fertilizer',
+        'grade' => 'Urea',
+        'unit' => 'MT',
+    ]);
+    $farmerId = DB::table('erp_farmers')->insertGetId([
+        'national_id' => 'LEGACY-FARMER-001',
+        'full_name' => 'Legacy Farmer',
+    ]);
+    $cycleId = DB::table('erp_subsidy_cycles')->insertGetId([
+        'name' => 'Legacy Subsidy Cycle',
+        'commodity_id' => $commodityId,
+        'available_qty' => 100,
+        'fiscal_period' => '2026',
+        'status' => 'open',
+    ]);
+    DB::table('erp_farmer_quotas')->insert([
+        'farmer_id' => $farmerId,
+        'subsidy_cycle_id' => $cycleId,
+        'commodity_id' => $commodityId,
+        'allocated_quantity' => 190,
+        'disbursed_quantity' => 0,
+    ]);
+
+    $user = User::factory()->create(['role' => 'subsidy']);
+    $this->actingAs($user)
+        ->get(route('farmer-registry'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('farmer-registry')
+            ->where('quotaLedger.0.allocated_quantity', 190)
+            ->where('quotaLedger.0.disbursed_quantity', 0));
+
+    $this->get(route('subsidy-allocations'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('subsidy-allocations')
+            ->where('allocations.0.commodity_id', $commodityId)
+            ->where('allocations.0.available_qty', 100)
+            ->where('allocations.0.commodity_name', 'Legacy Urea'));
+
+    $this->get(route('disbursement-records'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('disbursement-records')
+            ->where('allocations.0.allocated_quantity', 190)
+            ->where('allocations.0.disbursed_quantity', 0));
+
+    $this->get(route('farmer-management-dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('role-dashboard')
+            ->where('dashboardData.allocations.0.allocated_qty', 190)
+            ->where('dashboardData.allocations.0.remaining_qty', 190));
+
+    DB::table('erp_farmer_quotas')->delete();
+    Schema::table('erp_farmer_quotas', function (Blueprint $table): void {
+        $table->renameColumn('subsidy_cycle_id', 'cycle_id');
+        $table->renameColumn('allocated_quantity', 'allocated_qty');
+        $table->renameColumn('disbursed_quantity', 'disbursed_qty');
+    });
+    Schema::table('erp_zones', function (Blueprint $table): void {
+        $table->renameColumn('zone_number', 'zone_no');
+    });
+    Schema::table('erp_subsidy_cycles', function (Blueprint $table): void {
+        $table->dropConstrainedForeignId('commodity_id');
+        $table->dropColumn('available_qty');
+    });
+    DB::table('erp_farmer_quotas')->insert([
+        'farmer_id' => $farmerId,
+        'cycle_id' => $cycleId,
+        'commodity_id' => $commodityId,
+        'allocated_qty' => 190,
+        'disbursed_qty' => 0,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('farmer-management-dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('role-dashboard')
+            ->where('role', 'subsidy')
+            ->where('dashboardData.productTypes.0.category', 'fertilizer')
+            ->where('dashboardData.allocations.0.allocated_qty', 190)
+            ->where('dashboardData.allocations.0.remaining_qty', 190));
+
+    $this->actingAs($user)
+        ->get(route('farmer-registry'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('farmer-registry')
+            ->where('quotaLedger.0.allocated_quantity', 190)
+            ->where('quotaLedger.0.disbursed_quantity', 0));
+
+    $this->get(route('subsidy-allocations'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('subsidy-allocations')
+            ->where('allocations.0.commodity_id', null)
+            ->where('allocations.0.available_qty', null));
+
+    $this->get(route('disbursement-records'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('disbursement-records')
+            ->where('allocations.0.allocated_quantity', 190)
+            ->where('allocations.0.disbursed_quantity', 0));
+
+    Schema::dropIfExists('erp_field_activity_edit_requests');
+    Schema::dropIfExists('hr_notification_preferences');
+
+    $this->get(route('field-activities.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('field-activities')
+            ->where('editRequests', []));
+
+    $this->get(route('hr-settings'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('hr-settings')
+            ->where('notificationPreferences.leave_alerts', true));
 });
 
 it('provisions and updates accounts while synchronizing the role assigned in SQLite', function () {

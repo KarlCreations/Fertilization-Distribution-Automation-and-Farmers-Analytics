@@ -176,41 +176,46 @@
     color-scheme: dark;
 }
 
-.dark .hr-interface [class*='bg-white'] {
+.dark .hr-interface [class~='bg-white'],
+.dark .hr-interface [class~='focus:bg-white']:focus {
     background-color: #111827;
 }
 
-.dark .hr-interface [class*='bg-[#f6f8fb]'] {
+.dark .hr-interface [class~='bg-[#f6f8fb]'] {
     background-color: #030712;
 }
 
-.dark .hr-interface [class*='bg-[#f9fafb]'],
-.dark .hr-interface [class*='bg-[#fbfcfe]'],
-.dark .hr-interface [class*='bg-[#f2f4f7]'] {
+.dark .hr-interface [class~='bg-[#f9fafb]'],
+.dark .hr-interface [class~='bg-[#fbfcfe]'],
+.dark .hr-interface [class~='bg-[#f2f4f7]'],
+.dark .hr-interface [class~='hover:bg-[#f9fafb]']:hover {
     background-color: #1f2937;
 }
 
-.dark .hr-interface [class*='bg-[#eff4ff]'],
-.dark .hr-interface [class*='bg-[#dbeafe]'],
-.dark .hr-interface [class*='bg-[#eff8ff]'] {
+.dark .hr-interface [class~='bg-[#eff4ff]'],
+.dark .hr-interface [class~='bg-[#dbeafe]'],
+.dark .hr-interface [class~='bg-[#eff8ff]'],
+.dark .hr-interface [class~='hover:bg-[#eff4ff]']:hover,
+.dark .hr-interface [class~='hover:bg-[#dbeafe]']:hover {
     background-color: #1e3a8a;
 }
 
-.dark .hr-interface [class*='bg-[#ecfdf3]'],
-.dark .hr-interface [class*='bg-[#d1fadf]'] {
+.dark .hr-interface [class~='bg-[#ecfdf3]'],
+.dark .hr-interface [class~='bg-[#d1fadf]'],
+.dark .hr-interface [class~='hover:bg-[#d1fadf]']:hover {
     background-color: #064e3b;
 }
 
-.dark .hr-interface [class*='bg-[#fffaeb]'] {
+.dark .hr-interface [class~='bg-[#fffaeb]'] {
     background-color: #78350f;
 }
 
-.dark .hr-interface [class*='bg-[#fef3f2]'],
-.dark .hr-interface [class*='bg-[#fff1f2]'] {
+.dark .hr-interface [class~='bg-[#fef3f2]'],
+.dark .hr-interface [class~='bg-[#fff1f2]'] {
     background-color: #7f1d1d;
 }
 
-.dark .hr-interface [class*='bg-[#f4f3ff]'] {
+.dark .hr-interface [class~='bg-[#f4f3ff]'] {
     background-color: #3b2b64;
 }
 

@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
+use App\Services\AutomatedAttendanceService;
 use Database\Seeders\DevelopmentQuickAccessSeeder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
@@ -52,11 +53,12 @@ class AuthenticatedSessionController extends Controller
     /**
      * Handle an incoming authentication request.
      */
-    public function store(LoginRequest $request): RedirectResponse
+    public function store(LoginRequest $request, AutomatedAttendanceService $attendanceService): RedirectResponse
     {
         $request->authenticate();
 
         $user = $request->user();
+        $this->recordLoginAttendance($user, $attendanceService);
 
         if ($user && in_array($user->role, ['hr', 'hr_employee'], true)) {
             $user->last_login_at = now();
@@ -65,39 +67,76 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect($this->dashboardRouteFor($request));
+        return redirect($this->dashboardRouteFor($user));
     }
 
     /**
      * Sign in to a seeded local development account.
      */
-    public function developmentQuickLogin(Request $request): RedirectResponse
+    public function developmentQuickLogin(Request $request, AutomatedAttendanceService $attendanceService): RedirectResponse
     {
         abort_unless(app()->environment('local'), 404);
 
+        $accounts = collect(DevelopmentQuickAccessSeeder::quickAccess())->keyBy('role');
         $validated = $request->validate([
-            'account' => ['required', 'string', 'in:finance,executive,inventory,sales,hr,subsidy,field_operations,farmer'],
+            'account' => ['required', 'string', Rule::in($accounts->keys()->all())],
         ]);
-        $account = $this->developmentAccounts()[$validated['account']];
+        $account = $accounts->get($validated['account']);
 
-        $user = User::firstOrCreate(
+        $user = User::updateOrCreate(
             ['email' => $account['email']],
             [
-                'name' => $account['name'],
+                'name' => $account['label'],
                 'role' => $account['role'],
-                'password' => Str::random(64),
+                'password' => $account['password'],
                 'email_verified_at' => now(),
             ],
         );
 
-        if ($account['role'] === 'farmer' && ! $user->farmer_id) {
-            $user->forceFill(['farmer_id' => DB::table('erp_farmers')->value('id')])->save();
+        if ($account['role'] === 'farmer') {
+            $farmerId = DB::table('erp_farmers')
+                ->where('national_id', 'DEMO-QUICK-'.$user->id)
+                ->value('id');
+
+            if (! $farmerId) {
+                $farmerId = DB::table('erp_farmers')->insertGetId([
+                    'national_id' => 'DEMO-QUICK-'.$user->id,
+                    'full_name' => $user->name,
+                    'status' => 'pending_verification',
+                    'biometric_verified' => false,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            $user->forceFill(['farmer_id' => $farmerId])->save();
+        }
+
+        if ($account['role'] === 'sales') {
+            $employeeId = DB::table('erp_employees')->where('user_id', $user->id)->value('id');
+            if (! $employeeId) {
+                $employeeId = DB::table('erp_employees')->insertGetId([
+                    'user_id' => $user->id,
+                    'employee_code' => 'EMP-SLS-DEMO',
+                    'department' => 'Sales & Trade',
+                    'position' => 'Sales Staff',
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
+
+            DB::table('erp_shifts')->updateOrInsert(
+                ['employee_id' => $employeeId, 'shift_date' => now()->toDateString()],
+                ['shift_type' => 'morning', 'status' => 'scheduled', 'updated_at' => now(), 'created_at' => now()],
+            );
         }
 
         Auth::guard('web')->login($user);
+        $this->recordLoginAttendance($user, $attendanceService);
         $request->session()->regenerate();
 
-        return redirect($this->dashboardRouteFor($request));
+        return redirect($this->dashboardRouteFor($user));
     }
 
     /**
@@ -117,9 +156,12 @@ class AuthenticatedSessionController extends Controller
         ];
     }
 
-    private function dashboardRouteFor(Request $request): string
+    private function dashboardRouteFor(?User $user): string
     {
-        $user = $request->user();
+        if ($user?->role === null) {
+            return route('profile.edit', absolute: false);
+        }
+
         $allowedDashboards = match ($user?->role) {
             'farmer' => ['farmer-dashboard'],
             'subsidy', 'subsidy_staff' => ['farmer-management-dashboard', 'farmer-registry'],
@@ -136,7 +178,7 @@ class AuthenticatedSessionController extends Controller
             return route($preferredDashboard, absolute: false);
         }
 
-        return match ($request->user()?->role) {
+        return match ($user?->role) {
             'farmer' => route('farmer-dashboard', absolute: false),
             'subsidy', 'subsidy_staff' => route('farmer-management-dashboard', absolute: false),
             'field_operations', 'field_operations_staff' => route('field-operations-dashboard', absolute: false),
@@ -146,6 +188,43 @@ class AuthenticatedSessionController extends Controller
             'hr', 'hr_employee' => route('hr-dashboard', absolute: false),
             default => route('dashboard', absolute: false),
         };
+    }
+
+    private function recordLoginAttendance(?User $user, AutomatedAttendanceService $attendanceService): void
+    {
+        if (! $user) {
+            return;
+        }
+
+        $employee = DB::table('erp_employees')
+            ->where('user_id', $user->id)
+            ->where('is_active', true)
+            ->first(['id']);
+
+        if (! $employee) {
+            return;
+        }
+
+        $today = now()->toDateString();
+        $hasShift = DB::table('erp_shifts')
+            ->where('employee_id', $employee->id)
+            ->whereDate('shift_date', $today)
+            ->where('status', '!=', 'cancelled')
+            ->exists();
+        $onLeave = DB::table('erp_leave_requests')
+            ->where('employee_id', $employee->id)
+            ->where('status', 'approved')
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today)
+            ->exists();
+        $attendance = DB::table('erp_attendance_records')
+            ->where('employee_id', $employee->id)
+            ->whereDate('date', $today)
+            ->first(['clock_in']);
+
+        if ($hasShift && ! $onLeave && ! filled($attendance->clock_in ?? null)) {
+            $attendanceService->clockEmployee((int) $employee->id, $today, 'clock_in');
+        }
     }
 
     /**

@@ -6,19 +6,23 @@ import {
     BriefcaseBusiness,
     CalendarClock,
     CheckCircle2,
+    CircleAlert,
     CircleHelp,
     Clock,
     Database,
     FileText,
     Leaf,
+    LogIn,
+    LogOut,
     MapPinned,
     Menu,
     Plus,
     Search,
     ShieldCheck,
-    Truck,
+    Sparkles,
     UserCheck,
     UsersRound,
+    Truck,
     WalletCards,
     Warehouse,
     X,
@@ -34,16 +38,30 @@ import { type SharedData } from '@/types';
 type Role = 'inventory' | 'sales' | 'finance' | 'hr' | 'subsidy' | 'field_operations';
 
 type DashboardData = {
-    newRegisteredFarmers?: Array<{ id: number; full_name: string; phone: string | null; created_at: string; zone_name: string | null }>;
+    newRegisteredFarmers?: Array<{ id: number; full_name: string; phone: string | null; created_at: string; zone_name: string | null; profile_complete: boolean; missing_fields: string[] }>;
     customMetrics?: Array<{ label: string; value: number; suffix: string }>;
     alerts?: Array<{ title: string; detail: string; tone: 'critical' | 'warning' }>;
     monthlyDemand?: Array<{ name: string; demandQuantity: number; onHandQuantity: number; status: string }>;
-    metrics: {
+    productTypes?: Array<{ id: number; name: string; category: string; grade: string | null; unit: string }>;
+    allocations?: Array<{
+        id: number;
+        commodity_id: number;
+        commodity_name: string;
+        category: string;
+        grade: string | null;
+        unit: string;
+        allocated_qty: number;
+        disbursed_qty: number;
+        remaining_qty: number;
+    }>;
+    metrics?: {
         workforceRoster: number;
         fieldReadiness: number;
         attendanceActivity: number;
+        noPhotoCheckIns?: number;
         openStaffingActions: number;
         attendanceSummary?: {
+            activeEmployees: number;
             present: number;
             late: number;
             absent: number;
@@ -51,6 +69,15 @@ type DashboardData = {
             restDay?: number;
         };
     };
+    myTimeClock?: {
+        employee_id: number;
+        employee_code: string;
+        date: string;
+        status: string | null;
+        clock_in: string | null;
+        clock_out: string | null;
+        shift_type: string | null;
+    } | null;
     presentEmployees?: Array<{
         id: number;
         employee_code: string;
@@ -58,6 +85,13 @@ type DashboardData = {
         department: string | null;
         time_in: string | null;
         status: 'present' | 'late';
+    }>;
+    employeesWithoutAttendancePhoto?: Array<{
+        id: number;
+        employee_name: string;
+        employee_code: string;
+        department: string | null;
+        clock_in: string;
     }>;
     pendingLeaveRequests?: Array<{
         id: number;
@@ -100,8 +134,9 @@ type DashboardData = {
         zone_name?: string;
     }>;
     departmentBreakdown: Array<{
-        department: string;
+        department: string | null;
         total: number;
+        active: number;
     }>;
     zones: Array<{ id: number; name: string; zone_number: number }>;
     depots: Array<{ id: number; name: string; code: string }>;
@@ -126,11 +161,10 @@ const dashboardContent: Record<Role, { title: string; description: string; metri
     },
         
     subsidy: {
-        title: 'Farmer management dashboard',
-        description:
-            'Coordinate farmer registration, field verification, subsidy eligibility, and fertilizer condition visibility for field operations.',
-        metrics: ['Registered farmers', 'Verification queue', 'Subsidy readiness', 'Fertilizer condition'],
-        panels: ['Farmer verification activity', 'Subsidy and voucher workflow', 'Fertilizer condition overview'],
+        title: 'Subsidy Dashboard',
+        description: 'Review real product types, categories, and allocation quantities from ERP records.',
+        metrics: ['Product types', 'Categories', 'Grades', 'Allocation records'],
+        panels: ['Product types and categories', 'Allocation overview'],
     },
     inventory: {
         title: 'Inventory operations dashboard',
@@ -169,10 +203,9 @@ function RoleCharts({ role, data }: { role: Role; data?: DashboardData }) {
         group.push({ label: metric.label, values: [Number(metric.value)] });
         metricGroups.set(unit, group);
     }
-    const registrationsByZone = new Map<string, number>();
-    for (const farmer of data?.newRegisteredFarmers ?? []) {
-        const zone = farmer.zone_name || 'Unassigned';
-        registrationsByZone.set(zone, (registrationsByZone.get(zone) ?? 0) + 1);
+    const productCategories = new Map<string, number>();
+    for (const product of data?.productTypes ?? []) {
+        productCategories.set(product.category, (productCategories.get(product.category) ?? 0) + 1);
     }
 
     return (
@@ -224,11 +257,12 @@ function RoleCharts({ role, data }: { role: Role; data?: DashboardData }) {
                 </>
             ) : (
                 <>
-                    {Array.from(metricGroups, ([unit, metrics]) => (
+                    {role !== 'subsidy' && Array.from(metricGroups, ([unit, metrics]) => (
                         <DashboardChart key={unit} title={unit ? `Operational quantities (${unit})` : 'Operational counts'} description="Current dashboard indicators, grouped by measurement unit." unit={unit || undefined} series={[{ label: 'Value' }]} data={metrics} />
                     ))}
                     {role === 'inventory' && <DashboardChart title="Fertilizer demand and available stock" description="Current month's demand compared with stock for the commodities listed in the demand summary." unit="units" series={[{ label: 'Demand' }, { label: 'On hand' }]} data={(data?.monthlyDemand ?? []).map((item) => ({ label: item.name, values: [Number(item.demandQuantity), Number(item.onHandQuantity)] }))} />}
-                    {role === 'subsidy' && <DashboardChart title="Pending farmer registrations by zone" description="Counts from the new registration records displayed on this dashboard." series={[{ label: 'Farmers' }]} data={Array.from(registrationsByZone, ([label, value]) => ({ label, values: [value] }))} />}
+                        
+                    {role === 'subsidy' && <DashboardChart title="Product types by category" description="Commodity counts grouped by their recorded ERP category." series={[{ label: 'Product types' }]} data={Array.from(productCategories, ([label, value]) => ({ label, values: [value] }))} />}
                     {(role === 'field_operations' || role === 'inventory') && <DashboardChart title="Operational alerts" description="Number of alert notices displayed on this dashboard by severity." type="donut" series={[{ label: 'Alerts' }]} data={data?.alerts ? [
                         { label: 'Critical', values: [data.alerts.filter((alert) => alert.tone === 'critical').length] },
                         { label: 'Warning', values: [data.alerts.filter((alert) => alert.tone === 'warning').length] },
@@ -247,6 +281,9 @@ interface FinanceSnapshot {
         allocatedMt: number;
         disbursedMt: number;
         remainingMt: number;
+        recordedSalesTotal: number;
+        outstandingReceivables: number;
+        outstandingSalesCount: number;
     };
     quotaLedger: {
         id: number;
@@ -371,7 +408,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 <p className="mb-2 text-xs font-medium text-[#667085]">Operations / Finance</p>
                                 <h1 className="text-2xl font-semibold sm:text-3xl">Finance operations dashboard</h1>
                                 <p className="mt-2 max-w-2xl text-sm text-[#667085]">
-                                    Live trade contract and fertilizer quota figures sourced from ERP records.
+                                    Contract, sales, cash exposure, and quota figures from all recorded ERP periods.
                                 </p>
                             </div>
                             <div className="flex gap-2">
@@ -395,9 +432,36 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 </Link>
                             </div>
                         </div>
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Finance metrics">
+                        <section
+                            className="mb-6 grid gap-4 rounded-lg border border-[#fedf89] bg-[#fffaeb] p-5 text-sm text-[#7a2e0e] sm:grid-cols-3"
+                            aria-label="Financial reporting context"
+                        >
+                            <div>
+                                <h2 className="font-semibold">Reporting period</h2>
+                                <p className="mt-1 text-xs leading-5">
+                                    No date filter: totals include all records; tables and charts show up to the latest 200 records.
+                                </p>
+                            </div>
+                            <div>
+                                <h2 className="font-semibold">Currency</h2>
+                                <p className="mt-1 text-xs leading-5">Not specified in the records. Monetary figures are shown without a currency.</p>
+                            </div>
+                            <div>
+                                <h2 className="font-semibold">How to read contract value</h2>
+                                <p className="mt-1 text-xs leading-5">
+                                    Estimated volume × recorded price, not recognized revenue. Recorded sales are shown separately; their accounting recognition basis is not specified.
+                                </p>
+                            </div>
+                        </section>
+                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Finance metrics">
                             {[
-                                ['Recorded trade value', number(financeData.metrics.contractValue), 'currency unspecified'],
+                                ['Estimated contract value', number(financeData.metrics.contractValue), 'Contract volume × recorded price; currency unspecified'],
+                                ['Recorded sales total', number(financeData.metrics.recordedSalesTotal), 'ERP sales total; recognition basis unspecified'],
+                                [
+                                    'Outstanding sales balance',
+                                    number(financeData.metrics.outstandingReceivables),
+                                    `${number(financeData.metrics.outstandingSalesCount)} unpaid or partially paid sales`,
+                                ],
                                 ['Active contracts', String(financeData.metrics.activeContracts), 'ERP contract status'],
                                 ['Quota allocated', `${number(financeData.metrics.allocatedMt)} MT`, 'Farmer quota records'],
                                 [
@@ -421,7 +485,7 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                                 { label: 'Disbursed', values: [Number(financeData.metrics.disbursedMt)] },
                                 { label: 'Remaining', values: [Number(financeData.metrics.remainingMt)] },
                             ]} />
-                            <DashboardChart title="Trade contract value" description="Recorded value of each contract in the current dashboard view; currency unspecified." series={[{ label: 'Contract value' }]} data={filteredContracts.map((contract) => ({ label: contract.contract_ref, values: [Number(contract.contract_value)] }))} />
+                            <DashboardChart title="Estimated contract value" description="Estimated volume multiplied by recorded unit price across the displayed contracts; this is not recognized revenue and currency is unspecified." series={[{ label: 'Estimated contract value' }]} data={filteredContracts.map((contract) => ({ label: contract.contract_ref, values: [Number(contract.contract_value)] }))} />
                         </section>
                         <div className="mt-5 grid gap-5 xl:grid-cols-2">
                             <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white">
@@ -500,12 +564,14 @@ function FinanceDashboard({ financeData }: { financeData: FinanceSnapshot }) {
                             </section>
                         </div>
                         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#eaecf0] bg-white p-4">
-                            <p className="text-sm text-[#475467]">
-                                <span className="font-semibold text-[#101828]">{financeData.financeAuditEvents.length}</span> recent finance audit
-                                events available
-                            </p>
-                            <Link href={route('finance-impact')} className="text-sm font-semibold text-[#175cd3]">
-                                Review Financials and audit trail →
+                            <div>
+                                <p className="text-sm font-semibold text-[#101828]">Items to review</p>
+                                <p className="mt-1 text-xs text-[#667085]">
+                                    Expense records expose status and finance audit events are available. This overview does not provide a dedicated expense-approval or reconciliation queue.
+                                </p>
+                            </div>
+                            <Link href={route('finance-impact')} className="shrink-0 text-sm font-semibold text-[#175cd3]">
+                                Review expenses and audit trail →
                             </Link>
                         </div>
                     </main>
@@ -547,10 +613,66 @@ function EmptyPanel({ title, icon: Icon }: { title: string; icon: typeof Databas
 }
 
 export default function RoleDashboard({ role, dashboardData, financeData }: { role: Role; dashboardData?: DashboardData; financeData?: FinanceSnapshot }) {
-    const { flash } = usePage<SharedData & { flash?: { success?: string } }>().props;
+    const { flash } = usePage<SharedData & { flash?: { success?: string; error?: string } }>().props;
     const content = dashboardContent[role];
+    const attendanceSummary = dashboardData?.metrics?.attendanceSummary;
+    const activeEmployeeCount = attendanceSummary?.activeEmployees ?? 0;
+    const departmentBreakdown = dashboardData?.departmentBreakdown ?? [];
+    const largestDepartment = Math.max(...departmentBreakdown.map((department) => department.total), 1);
+    const attendanceSegments = [
+        { label: 'Present', value: attendanceSummary?.present ?? 0, color: 'bg-[#12b76a]' },
+        { label: 'Late', value: attendanceSummary?.late ?? 0, color: 'bg-[#f79009]' },
+        { label: 'Absent', value: attendanceSummary?.absent ?? 0, color: 'bg-[#f04438]' },
+        { label: 'On leave', value: attendanceSummary?.onLeave ?? 0, color: 'bg-[#7a5af8]' },
+        { label: 'Rest day', value: attendanceSummary?.restDay ?? 0, color: 'bg-[#98a2b3]' },
+    ];
+    const hrMetrics = [
+        {
+            label: 'Total employees',
+            value: dashboardData?.metrics?.workforceRoster ?? 0,
+            note: 'Employee profiles in the roster',
+            icon: UsersRound,
+            tone: 'bg-[#eff4ff] text-[#175cd3]',
+            href: route('hr-workforce'),
+        },
+        {
+            label: 'Present today',
+            value: attendanceSummary?.present ?? 0,
+            note: 'On-time attendance',
+            icon: UserCheck,
+            tone: 'bg-[#ecfdf3] text-[#067647]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+        {
+            label: 'Absent today',
+            value: attendanceSummary?.absent ?? 0,
+            note: 'Scheduled employees not present',
+            icon: XCircle,
+            tone: 'bg-[#fef3f2] text-[#b42318]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+        {
+            label: 'Late today',
+            value: attendanceSummary?.late ?? 0,
+            note: 'Recorded late arrivals',
+            icon: Clock,
+            tone: 'bg-[#fffaeb] text-[#b54708]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+        {
+            label: 'On leave today',
+            value: attendanceSummary?.onLeave ?? 0,
+            note: 'Approved leave requests',
+            icon: CalendarClock,
+            tone: 'bg-[#f4f3ff] text-[#6938ef]',
+            href: route('hr-attendance-leave', { tab: 'attendance' }),
+        },
+    ];
 
     const [showActionModal, setShowActionModal] = useState(false);
+    const [reviewingLeaveId, setReviewingLeaveId] = useState<number | null>(null);
+    const [clocking, setClocking] = useState(false);
+    const [autoRecording, setAutoRecording] = useState(false);
     const [fieldOperationsPage, setFieldOperationsPage] = useState(1);
     const fieldOperationsPageSize = 10;
     const fieldOperations = dashboardData?.fieldOperations ?? [];
@@ -561,6 +683,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
         post: postAction,
         processing: actionProcessing,
         reset: resetAction,
+        errors: actionErrors,
     } = useForm({
         title: '',
         action_type: 'dispatch',
@@ -583,13 +706,47 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
     };
 
     const handleReviewLeave = (id: number, status: 'approved' | 'rejected') => {
+        setReviewingLeaveId(id);
         router.post(
             route('hr.leave-requests.review', id),
             {
                 status,
                 admin_notes: status === 'approved' ? 'Approved by HR Manager from dashboard.' : 'Rejected from dashboard.',
             },
-            { preserveScroll: true },
+            {
+                preserveScroll: true,
+                onFinish: () => setReviewingLeaveId(null),
+            },
+        );
+    };
+
+    const handleSelfClock = (action: 'clock_in' | 'clock_out') => {
+        if (!dashboardData?.myTimeClock) return;
+        setClocking(true);
+        router.post(
+            route('hr.attendance.clock'),
+            {
+                employee_id: dashboardData.myTimeClock.employee_id,
+                date: dashboardData.myTimeClock.date,
+                action,
+            },
+            {
+                preserveScroll: true,
+                onFinish: () => setClocking(false),
+            },
+        );
+    };
+
+    const handleAutoRecordToday = () => {
+        const today = new Date().toISOString().split('T')[0];
+        setAutoRecording(true);
+        router.post(
+            route('hr.attendance.auto-record'),
+            { date: today, overwrite: false },
+            {
+                preserveScroll: true,
+                onFinish: () => setAutoRecording(false),
+            },
         );
     };
 
@@ -610,8 +767,14 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                 <span>{flash.success}</span>
                             </div>
                         )}
+                        {flash?.error && (
+                            <div className="mb-4 flex items-center gap-2 rounded-md border border-[#fecdca] dark:border-red-800 bg-[#fef3f2] dark:bg-red-950/80 p-4 text-sm font-medium text-[#b42318] dark:text-red-300">
+                                <CircleAlert className="size-5 shrink-0" />
+                                <span>{flash.error}</span>
+                            </div>
+                        )}
 
-                        <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                        <div className="mb-7 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                             <div>
                                 <div className="mb-2 flex gap-2 text-xs font-medium text-[#667085] dark:text-gray-400">
                                     <span>Operations</span>
@@ -622,99 +785,100 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                 <p className="mt-2 max-w-2xl text-sm leading-6 text-[#667085] dark:text-gray-400">{content.description}</p>
                             </div>
                             {role === 'hr' && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowActionModal(true)}
-                                    className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
-                                >
-                                    <Plus className="size-4" />
-                                    New staffing action
-                                </button>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={autoRecording}
+                                        onClick={handleAutoRecordToday}
+                                        className="flex h-9 items-center gap-2 rounded-md border border-[#d0d5dd] dark:border-gray-700 bg-white dark:bg-gray-900 px-3 text-sm font-medium text-[#344054] dark:text-gray-200 hover:bg-[#f9fafb] dark:hover:bg-gray-800 disabled:opacity-60"
+                                    >
+                                        <Sparkles className="size-4 text-[#175cd3] dark:text-blue-400" />
+                                        {autoRecording ? 'Syncing attendance...' : 'Auto-record attendance'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowActionModal(true)}
+                                        className="flex h-9 items-center gap-2 rounded-md bg-[#175cd3] px-3 text-sm font-semibold text-white hover:bg-[#1849a9]"
+                                    >
+                                        <Plus className="size-4" />
+                                        New staffing action
+                                    </button>
+                                </div>
                             )}
                         </div>
 
+                        {role === 'hr' && dashboardData?.myTimeClock && (
+                            <div className="mb-6 flex flex-col gap-3 rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:flex-row sm:items-center sm:justify-between">
+                                <div className="flex items-center gap-3">
+                                    <span className="flex size-10 items-center justify-center rounded-md bg-[#eff4ff] dark:bg-gray-800 text-[#175cd3] dark:text-blue-400">
+                                        <Clock className="size-5" />
+                                    </span>
+                                    <div>
+                                        <p className="text-sm font-semibold text-[#101828] dark:text-white">
+                                            My Time Clock ({dashboardData.myTimeClock.employee_code})
+                                        </p>
+                                        <p className="text-xs text-[#667085] dark:text-gray-400">
+                                            {dashboardData.myTimeClock.shift_type
+                                                ? 'Scheduled: ' + dashboardData.myTimeClock.shift_type.replace('_', ' ') + ' shift · '
+                                                : ''}
+                                            {dashboardData.myTimeClock.clock_in
+                                                ? dashboardData.myTimeClock.clock_out
+                                                    ? 'Clocked in at ' + dashboardData.myTimeClock.clock_in + ' · Clocked out at ' + dashboardData.myTimeClock.clock_out
+                                                    : 'Clocked in at ' + dashboardData.myTimeClock.clock_in
+                                                : 'Not clocked in yet for today'}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    {!dashboardData.myTimeClock.clock_in ? (
+                                        <button
+                                            type="button"
+                                            disabled={clocking}
+                                            onClick={() => handleSelfClock('clock_in')}
+                                            className="flex h-9 items-center gap-1.5 rounded-md bg-[#067647] px-3 text-xs font-semibold text-white hover:bg-[#05603a] disabled:opacity-60"
+                                        >
+                                            <LogIn className="size-3.5" /> Clock In Now
+                                        </button>
+                                    ) : !dashboardData.myTimeClock.clock_out ? (
+                                        <button
+                                            type="button"
+                                            disabled={clocking}
+                                            onClick={() => handleSelfClock('clock_out')}
+                                            className="flex h-9 items-center gap-1.5 rounded-md bg-[#175cd3] px-3 text-xs font-semibold text-white hover:bg-[#1849a9] disabled:opacity-60"
+                                        >
+                                            <LogOut className="size-3.5" /> Clock Out Now
+                                        </button>
+                                    ) : (
+                                        <span className="rounded-full bg-[#ecfdf3] dark:bg-emerald-950 px-3 py-1 text-xs font-semibold text-[#067647] dark:text-emerald-300">
+                                            Today&apos;s shift completed
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
                         {/* Top KPI Cards */}
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                            {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.customMetrics ? (
-                                dashboardData.customMetrics.map((metric, index) => (
-                                    <div key={metric.label} className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">{metric.label}</p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:text-blue-400">
-                                                {[Warehouse, Truck, Activity, Database][index] && (() => { const Icon = [Warehouse, Truck, Activity, Database][index]; return <Icon className="size-4" />; })()}
+                        <section
+                            className={`grid gap-3 sm:grid-cols-2 ${role === 'hr' ? 'lg:grid-cols-3 2xl:grid-cols-5' : 'xl:grid-cols-4'}`}
+                            aria-label={role === 'hr' ? 'HR workforce metrics' : 'Dashboard metrics'}
+                        >
+                            {role === 'hr' && dashboardData ? (
+                                hrMetrics.map(({ label, value, note, icon: Icon, tone, href }) => (
+                                    <Link
+                                        key={label}
+                                        href={href}
+                                        className="block rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition hover:border-[#175cd3]"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <p className="text-xs font-semibold tracking-wide text-[#667085] dark:text-gray-400 uppercase">{label}</p>
+                                            <span className={`flex size-8 shrink-0 items-center justify-center rounded-md ${tone}`}>
+                                                <Icon className="size-4" />
                                             </span>
                                         </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">{metric.value.toLocaleString()}{metric.suffix}</p>
-                                        <p className="mt-2 text-xs text-[#067647] dark:text-emerald-400">Live from ERP database</p>
-                                    </div>
+                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">{value.toLocaleString()}</p>
+                                        <p className="mt-2 text-xs text-[#667085] dark:text-gray-400">{note}</p>
+                                    </Link>
                                 ))
-                            ) : role === 'hr' && dashboardData ? (
-                                <>
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                WORKFORCE ROSTER
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] text-[#175cd3] dark:bg-gray-800 dark:text-blue-400">
-                                                <UsersRound className="size-4" />
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.workforceRoster}
-                                        </p>
-                                        <p className="mt-2 text-xs text-[#067647] dark:text-emerald-400">Live from ERP database</p>
-                                    </div>
-
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                FIELD READINESS
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#f4f3ff] text-[#6938ef] dark:bg-gray-800 dark:text-purple-400">
-                                                <MapPinned className="size-4" />
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.fieldReadiness} Assigned
-                                        </p>
-                                        <p className="mt-2 text-xs text-[#175cd3] dark:text-blue-400">Zones & depots active</p>
-                                    </div>
-
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                ATTENDANCE SUMMARY
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#ecfdf3] text-[#067647] dark:bg-gray-800 dark:text-emerald-400">
-                                                <UserCheck className="size-4" />
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.attendanceSummary?.present ?? 0} Present
-                                        </p>
-                                        <p className="mt-2 text-xs text-[#667085] dark:text-gray-400">
-                                            Late: {dashboardData.metrics.attendanceSummary?.late ?? 0} | Absent:{' '}
-                                            {dashboardData.metrics.attendanceSummary?.absent ?? 0} | Leave:{' '}
-                                            {dashboardData.metrics.attendanceSummary?.onLeave ?? 0} | Rest day:{' '}
-                                            {dashboardData.metrics.attendanceSummary?.restDay ?? 0}
-                                        </p>
-                                    </div>
-
-                                    <div className="rounded-lg border border-[#eaecf0] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-gray-800 dark:bg-gray-900">
-                                        <div className="flex items-start justify-between">
-                                            <p className="text-xs font-semibold tracking-wide text-[#667085] uppercase dark:text-gray-400">
-                                                OPEN STAFFING ACTIONS
-                                            </p>
-                                            <span className="flex size-8 items-center justify-center rounded-md bg-[#fffaeb] text-[#b54708] dark:bg-gray-800 dark:text-amber-400">
-                                                <FileText className="size-4" />
-                                            </span>
-                                        </div>
-                                        <p className="mt-3 text-2xl font-semibold text-[#101828] dark:text-white">
-                                            {dashboardData.metrics.openStaffingActions}
-                                        </p>
-                                        <p className="mt-2 text-xs text-[#b54708] dark:text-amber-400">Action required</p>
-                                    </div>
-                                </>
                             ) : (
                                 content.metrics.map((label, index) => {
                                     const Icon = metricIcons[index];
@@ -739,6 +903,156 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                             )}
                         </section>
 
+                        {role === 'hr' && dashboardData && (
+                            <section className="mt-6 grid gap-4 xl:grid-cols-3" aria-label="HR workforce analytics">
+                                <article className="rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Today&apos;s attendance</h2>
+                                            <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">
+                                                {activeEmployeeCount} active employees
+                                            </p>
+                                        </div>
+                                        <Link
+                                            href={route('hr-attendance-leave', { tab: 'attendance' })}
+                                            className="text-xs font-semibold text-[#175cd3] hover:underline dark:text-blue-400"
+                                        >
+                                            View details
+                                        </Link>
+                                    </div>
+                                    <div
+                                        className="mt-5 flex h-3 overflow-hidden rounded-full bg-[#f2f4f7] dark:bg-gray-800"
+                                        role="img"
+                                        aria-label={`Attendance status for ${activeEmployeeCount} active employees`}
+                                    >
+                                        {activeEmployeeCount > 0 &&
+                                            attendanceSegments.map(
+                                                (segment) =>
+                                                    segment.value > 0 && (
+                                                        <span
+                                                            key={segment.label}
+                                                            className={`h-full ${segment.color}`}
+                                                            style={{ width: `${(segment.value / activeEmployeeCount) * 100}%` }}
+                                                        />
+                                                    ),
+                                            )}
+                                    </div>
+                                    <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3">
+                                        {attendanceSegments.map((segment) => (
+                                            <div key={segment.label} className="flex min-w-0 items-center gap-2 text-xs">
+                                                <span className={`size-2 shrink-0 rounded-full ${segment.color}`} />
+                                                <span className="truncate text-[#667085] dark:text-gray-400">{segment.label}</span>
+                                                <span className="font-semibold text-[#101828] dark:text-white">{segment.value}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    {activeEmployeeCount === 0 && (
+                                        <p className="mt-4 text-xs text-[#667085] dark:text-gray-400">No active employee records for today.</p>
+                                    )}
+                                </article>
+
+                                <article className="rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Department overview</h2>
+                                            <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Active and total employees by department</p>
+                                        </div>
+                                        <Link href={route('hr-workforce')} className="text-xs font-semibold text-[#175cd3] hover:underline dark:text-blue-400">
+                                            Workforce
+                                        </Link>
+                                    </div>
+                                    <div className="mt-4 space-y-4">
+                                        {departmentBreakdown.length === 0 ? (
+                                            <p className="py-5 text-center text-xs text-[#667085] dark:text-gray-400">No department records available.</p>
+                                        ) : (
+                                            departmentBreakdown.map((department) => {
+                                                const inactiveCount = department.total - department.active;
+
+                                                return (
+                                                    <div key={department.department ?? 'unassigned'} className="space-y-2">
+                                                        <div className="flex items-center justify-between gap-3 text-xs">
+                                                            <span className="truncate font-medium text-[#344054] dark:text-gray-200">
+                                                                {department.department || 'Unassigned'}
+                                                            </span>
+                                                            <span className="shrink-0 text-[#667085] dark:text-gray-400">
+                                                                {department.active} / {department.total}
+                                                            </span>
+                                                        </div>
+                                                        <div
+                                                            className="flex h-2 overflow-hidden rounded-full bg-[#f2f4f7] dark:bg-gray-800"
+                                                            role="img"
+                                                            aria-label={`${department.department || 'Unassigned'}: ${department.active} active and ${inactiveCount} inactive employees`}
+                                                        >
+                                                            <span
+                                                                className="h-full bg-[#175cd3]"
+                                                                style={{ width: `${(department.active / largestDepartment) * 100}%` }}
+                                                            />
+                                                            <span
+                                                                className="h-full bg-[#d0d5dd]"
+                                                                style={{ width: `${(inactiveCount / largestDepartment) * 100}%` }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })
+                                        )}
+                                    </div>
+                                </article>
+
+                                <article className="rounded-lg border border-[#eaecf0] dark:border-gray-800 bg-white dark:bg-gray-900 p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+                                    <div className="flex items-center gap-2">
+                                        <span className="flex size-8 items-center justify-center rounded-md bg-[#eff4ff] dark:bg-gray-800 text-[#175cd3] dark:text-blue-400">
+                                            <Activity className="size-4" />
+                                        </span>
+                                        <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Workforce indicators</h2>
+                                    </div>
+                                    <div className="mt-4 grid grid-cols-2 gap-3">
+                                        {[
+                                            {
+                                                label: 'Attendance rate',
+                                                value: `${dashboardData.metrics.attendanceActivity}%`,
+                                            },
+                                            { label: 'Active employees', value: activeEmployeeCount.toLocaleString() },
+                                            { label: 'Field assigned', value: dashboardData.metrics.fieldReadiness.toLocaleString() },
+                                            { label: 'Open actions', value: dashboardData.metrics.openStaffingActions.toLocaleString() },
+                                            { label: 'No-photo check-ins', value: (dashboardData.metrics.noPhotoCheckIns ?? 0).toLocaleString() },
+                                        ].map((indicator) => (
+                                            <div key={indicator.label} className="rounded-md bg-[#f9fafb] p-3 dark:bg-gray-800/60">
+                                                <p className="text-xs text-[#667085] dark:text-gray-400">{indicator.label}</p>
+                                                <p className="mt-2 text-lg font-semibold text-[#101828] dark:text-white">{indicator.value}</p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </article>
+                                <article className="col-span-full rounded-lg border border-[#fedf89] bg-[#fffcf5] p-5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] dark:border-amber-900 dark:bg-gray-900">
+                                    <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-[#101828] dark:text-white">Check-ins missing a photo</h2>
+                                            <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Employees are present; ask them to add a photo from My Attendance.</p>
+                                        </div>
+                                        <span className="rounded-full bg-[#fffaeb] px-2.5 py-1 text-xs font-semibold text-[#b54708] dark:bg-amber-950 dark:text-amber-300">
+                                            {dashboardData.metrics.noPhotoCheckIns ?? 0} flagged
+                                        </span>
+                                    </div>
+                                    {(dashboardData.employeesWithoutAttendancePhoto ?? []).length > 0 ? (
+                                        <ul className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                                            {dashboardData.employeesWithoutAttendancePhoto?.map((employee) => (
+                                                <li key={employee.id} className="flex items-center justify-between gap-3 rounded-md border border-[#fedf89] bg-white px-3 py-2.5 text-xs dark:border-amber-900 dark:bg-gray-800">
+                                                    <span className="min-w-0">
+                                                        <span className="block truncate font-semibold text-[#344054] dark:text-gray-200">{employee.employee_name}</span>
+                                                        <span className="mt-1 block truncate text-[#667085] dark:text-gray-400">{employee.employee_code} · {employee.department || 'Unassigned'}</span>
+                                                    </span>
+                                                    <span className="shrink-0 text-[#b54708] dark:text-amber-300">{employee.clock_in}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    ) : (
+                                        <p className="mt-4 rounded-md border border-dashed border-[#d0d5dd] bg-white p-4 text-center text-xs text-[#667085] dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400">All recorded check-ins have a photo.</p>
+                                    )}
+                                </article>
+                            </section>
+                        )}
+
                         <RoleCharts role={role} data={dashboardData} />
 
                         {role === 'inventory' && dashboardData?.monthlyDemand && (
@@ -756,23 +1070,82 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                             </section>
                         )}
 
+                        {role === 'subsidy' && dashboardData?.productTypes && dashboardData.allocations && (
+                            <div className="mt-6 grid gap-6 xl:grid-cols-2">
+                                <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <Database className="size-4 text-[#175cd3]" /> Product types and categories
+                                    </div>
+                                    <div className="mt-4 space-y-3">
+                                        {dashboardData.productTypes.length === 0 ? (
+                                            <p className="py-6 text-center text-xs text-[#667085] dark:text-gray-400">No product types are recorded.</p>
+                                        ) : (
+                                            dashboardData.productTypes.map((product) => (
+                                                <div key={product.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 text-xs dark:border-gray-800 dark:bg-gray-800/60">
+                                                    <p className="font-semibold text-[#101828] dark:text-white">{product.name}</p>
+                                                    <p className="mt-1 text-[#667085] dark:text-gray-400">
+                                                        Category: {product.category} · Grade: {product.grade || '—'} · Unit: {product.unit}
+                                                    </p>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                </section>
+
+                                <section className="overflow-hidden rounded-lg border border-[#eaecf0] bg-white dark:border-gray-800 dark:bg-gray-900">
+                                    <div className="flex items-center gap-2 p-5 text-sm font-semibold text-[#101828] dark:text-white">
+                                        <WalletCards className="size-4 text-[#175cd3]" /> Allocation overview
+                                    </div>
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full min-w-[680px] text-left text-xs">
+                                            <thead className="bg-[#f9fafb] text-[#667085] dark:bg-gray-800 dark:text-gray-400">
+                                                <tr>
+                                                    <th className="px-4 py-3">Product</th>
+                                                    <th className="px-4 py-3">Category / grade</th>
+                                                    <th className="px-4 py-3">Allocated</th>
+                                                    <th className="px-4 py-3">Disbursed</th>
+                                                    <th className="px-4 py-3">Remaining</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {dashboardData.allocations.map((allocation) => (
+                                                    <tr key={allocation.id} className="border-t border-[#eaecf0] text-[#475467] dark:border-gray-800 dark:text-gray-300">
+                                                        <td className="px-4 py-3 font-medium text-[#101828] dark:text-white">
+                                                            <span className="block">{allocation.commodity_name}</span>
+                                                            <span className="text-[10px] text-[#98a2b3]">Quota #{allocation.id}</span>
+                                                        </td>
+                                                        <td className="px-4 py-3">{allocation.category} / {allocation.grade || '—'}</td>
+                                                        <td className="px-4 py-3">{allocation.allocated_qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {allocation.unit}</td>
+                                                        <td className="px-4 py-3">{allocation.disbursed_qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {allocation.unit}</td>
+                                                        <td className="px-4 py-3">{allocation.remaining_qty.toLocaleString(undefined, { maximumFractionDigits: 2 })} {allocation.unit}</td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                        {dashboardData.allocations.length === 0 && (
+                                            <p className="p-8 text-center text-sm text-[#667085] dark:text-gray-400">No allocation records are available.</p>
+                                        )}
+                                    </div>
+                                </section>
+                            </div>
+                        )}
                         {role === 'subsidy' && dashboardData?.newRegisteredFarmers && (
                             <section className="mt-6 rounded-lg border border-[#b2ddff] bg-white p-5 shadow-sm dark:border-blue-900 dark:bg-gray-900">
                                 <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                                     <div>
                                         <h2 className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white"><UserCheck className="size-4 text-[#175cd3]" /> New farmer registrations</h2>
-                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Farmers waiting for profile and identity validation.</p>
+                                        <p className="mt-1 text-xs text-[#667085] dark:text-gray-400">Review profiles and alert farmers who still have missing information.</p>
                                     </div>
-                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{dashboardData.newRegisteredFarmers.length} pending</span>
+                                    <span className="rounded-full bg-[#eff8ff] px-2.5 py-1 text-[10px] font-semibold text-[#175cd3]">{dashboardData.newRegisteredFarmers.filter((farmer) => !farmer.profile_complete).length} incomplete</span>
                                 </div>
                                 <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                                    {dashboardData.newRegisteredFarmers.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2 xl:col-span-3">No new farmer registrations require review.</p> : dashboardData.newRegisteredFarmers.map((farmer) => <div key={farmer.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 dark:border-gray-800 dark:bg-gray-800/60"><p className="text-sm font-semibold text-[#101828] dark:text-white">{farmer.full_name}</p><p className="mt-1 text-xs text-[#667085] dark:text-gray-400">{farmer.phone || 'No phone provided'} · {farmer.zone_name || 'No zone assigned'}</p><p className="mt-2 text-[11px] text-[#98a2b3] dark:text-gray-500">Registered {new Date(farmer.created_at).toLocaleDateString()}</p></div>)}
+                                    {dashboardData.newRegisteredFarmers.length === 0 ? <p className="rounded-md border border-dashed border-[#d0d5dd] p-6 text-center text-xs text-[#667085] md:col-span-2 xl:col-span-3">No new farmer registrations require review.</p> : dashboardData.newRegisteredFarmers.map((farmer) => <div key={farmer.id} className="rounded-md border border-[#eaecf0] bg-[#f9fafb] p-3 dark:border-gray-800 dark:bg-gray-800/60"><div className="flex items-start justify-between gap-2"><p className="text-sm font-semibold text-[#101828] dark:text-white">{farmer.full_name}</p><span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${farmer.profile_complete ? 'bg-[#ecfdf3] text-[#067647]' : 'bg-[#fff1f0] text-[#b42318]'}`}>{farmer.profile_complete ? 'Profile complete' : 'Profile incomplete'}</span></div><p className="mt-1 text-xs text-[#667085] dark:text-gray-400">{farmer.phone || 'No phone provided'} · {farmer.zone_name || 'No zone assigned'}</p>{!farmer.profile_complete && <><p className="mt-2 text-[11px] text-[#b42318]">Missing: {farmer.missing_fields.join(', ')}</p><Link as="button" method="post" href={route('farmers.profile-reminder', { farmer: farmer.id })} className="mt-3 inline-flex rounded-md border border-[#fecdca] bg-white px-3 py-1.5 text-xs font-semibold text-[#b42318] hover:bg-[#fff5f4]">Alert farmer to complete profile</Link></>}<p className="mt-2 text-[11px] text-[#98a2b3] dark:text-gray-500">Registered {new Date(farmer.created_at).toLocaleDateString()}</p></div>)}
                                 </div>
                             </section>
                         )}
 
                         {/* Panels section */}
-                        {(role === 'inventory' || role === 'subsidy' || role === 'field_operations') && dashboardData?.alerts ? (
+                        {(role === 'inventory' || role === 'field_operations') && dashboardData?.alerts ? (
                             <div className="mt-6 grid gap-6 xl:grid-cols-2">
                                 <section className="rounded-lg border border-[#eaecf0] bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-gray-900">
                                     <div className="flex items-center gap-2 text-sm font-semibold text-[#101828] dark:text-white">
@@ -840,17 +1213,19 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                                     <div className="flex shrink-0 items-center gap-2">
                                                         <button
                                                             type="button"
+                                                            disabled={reviewingLeaveId === leave.id}
                                                             onClick={() => handleReviewLeave(leave.id, 'approved')}
-                                                            className="flex items-center gap-1 rounded bg-[#067647] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#05603a]"
+                                                            className="flex items-center gap-1 rounded bg-[#067647] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#05603a] disabled:opacity-60"
                                                         >
-                                                            <CheckCircle2 className="size-3" /> Approve
+                                                            <CheckCircle2 className="size-3" /> {reviewingLeaveId === leave.id ? '...' : 'Approve'}
                                                         </button>
                                                         <button
                                                             type="button"
+                                                            disabled={reviewingLeaveId === leave.id}
                                                             onClick={() => handleReviewLeave(leave.id, 'rejected')}
-                                                            className="flex items-center gap-1 rounded bg-[#b42318] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#912015]"
+                                                            className="flex items-center gap-1 rounded bg-[#b42318] px-2 py-1 text-[10px] font-bold text-white hover:bg-[#912015] disabled:opacity-60"
                                                         >
-                                                            <XCircle className="size-3" /> Reject
+                                                            <XCircle className="size-3" /> {reviewingLeaveId === leave.id ? '...' : 'Reject'}
                                                         </button>
                                                     </div>
                                                 </div>
@@ -966,7 +1341,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                     )}
                                 </section>
                             </div>
-                        ) : (
+                        ) : role === 'subsidy' ? null : (
                             <div className="mt-6 grid gap-6 xl:grid-cols-2">
                                 {content.panels.map((title, index) => (
                                     <EmptyPanel key={title} title={title} icon={[Warehouse, Database, ShieldCheck][index]} />
@@ -1002,6 +1377,7 @@ export default function RoleDashboard({ role, dashboardData, financeData }: { ro
                                     placeholder="e.g. Dispatch 4 Field Officers to Zone 1"
                                     className="mt-1 w-full rounded-md border border-[#d0d5dd] bg-white p-2 text-xs text-[#101828] outline-none focus:border-[#175cd3] dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                                 />
+                                {actionErrors.title && <p className="mt-1 text-xs text-red-600">{actionErrors.title}</p>}
                             </div>
                             <div>
                                 <label className="block text-xs font-semibold text-[#344054] dark:text-gray-300">Action Type</label>

@@ -56,11 +56,38 @@ function createFinanceFixture(): array
         'updated_at' => $now,
     ]);
 
-    return ['quotaId' => $quotaId];
+    return [
+        'quotaId' => $quotaId,
+        'zoneId' => $zoneId,
+        'commodityId' => $commodityId,
+        'farmerId' => $farmerId,
+    ];
 }
 
 test('finance pages display calculated figures and recorded ERP data', function () {
-    createFinanceFixture();
+    $fixture = createFinanceFixture();
+    $depotId = DB::table('erp_depots')->insertGetId([
+        'zone_id' => $fixture['zoneId'],
+        'code' => 'FIN-DEPOT',
+        'name' => 'Finance Depot',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    DB::table('erp_sales')->insert([
+        'sale_date' => '2026-10-01',
+        'farmer_id' => $fixture['farmerId'],
+        'commodity_id' => $fixture['commodityId'],
+        'depot_id' => $depotId,
+        'zone_id' => $fixture['zoneId'],
+        'distributor' => 'Finance Test Distributor',
+        'quantity' => 2,
+        'price_per_unit' => 100,
+        'total_amount' => 200,
+        'paid_amount' => 50,
+        'payment_status' => 'partial',
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
     $financeUser = User::factory()->create(['role' => 'finance']);
 
     $this->actingAs($financeUser)
@@ -72,6 +99,9 @@ test('finance pages display calculated figures and recorded ERP data', function 
             ->where('financeData.metrics.allocatedMt', 10)
             ->where('financeData.metrics.disbursedMt', 2)
             ->where('financeData.metrics.remainingMt', 8)
+            ->where('financeData.metrics.recordedSalesTotal', 200)
+            ->where('financeData.metrics.outstandingReceivables', 150)
+            ->where('financeData.metrics.outstandingSalesCount', 1)
             ->where('financeData.quotaLedger.0.farmer_name', 'Finance Test Farmer')
             ->where('financeData.tradeContracts.0.contract_ref', 'FIN-CONTRACT-001'));
 

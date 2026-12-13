@@ -167,11 +167,27 @@ interface SaleForm {
     confirm_duplicate: boolean;
 }
 
+interface CommodityForm {
+    name: string;
+    category: string;
+    grade: string;
+    unit: string;
+    is_hazardous: boolean;
+    is_active: boolean;
+}
+
 const peso = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 });
 const dateFormatter = new Intl.DateTimeFormat('en-PH', { day: 'numeric', month: 'short', year: 'numeric' });
 const salesControlClass = 'border-slate-300 !bg-white !text-slate-950 placeholder:!text-slate-500 [color-scheme:light] focus-visible:ring-slate-900';
 const salesSelectClass = `h-10 rounded-md border px-3 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900 ${salesControlClass}`;
 const salesOutlineButtonClass = '!bg-white !text-slate-950 hover:!bg-slate-100 hover:!text-slate-950';
+
+function calculateSaleTotal(quantity: string, unitPrice: string): number {
+    const quantityInCents = Math.round(Number(quantity || 0) * 100);
+    const unitPriceInCents = Math.round(Number(unitPrice || 0) * 100);
+
+    return Math.round((quantityInCents * unitPriceInCents) / 100) / 100;
+}
 
 const emptySaleForm = (): SaleForm => ({
     sale_date: new Date().toISOString().slice(0, 10),
@@ -185,6 +201,15 @@ const emptySaleForm = (): SaleForm => ({
     paid_amount: '',
     payment_status: 'unpaid',
     confirm_duplicate: false,
+});
+
+const emptyCommodityForm = (): CommodityForm => ({
+    name: '',
+    category: 'sugar_product',
+    grade: '',
+    unit: '',
+    is_hazardous: false,
+    is_active: true,
 });
 
 function formatCurrency(value: number | string): string {
@@ -235,9 +260,12 @@ function MetricCard({ label, value, help, icon: Icon, tone }: { label: string; v
 
 function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean; onOpenChange: (open: boolean) => void; sale: Sale | null; options: DashboardProps['options'] }) {
     const form = useForm<SaleForm>(emptySaleForm());
-    const { clearErrors, setData } = form;
+    const formRef = useRef(form);
+    const saleRef = useRef(sale);
+    formRef.current = form;
+    saleRef.current = sale;
     const editing = sale !== null;
-    const total = Number(form.data.quantity || 0) * Number(form.data.price_per_unit || 0);
+    const total = calculateSaleTotal(form.data.quantity, form.data.price_per_unit);
     const currentSaleQuantity = editing && Number(sale.commodity_id) === Number(form.data.commodity_id) && Number(sale.depot_id) === Number(form.data.depot_id) ? Number(sale.quantity) : 0;
     const availableStock = options.stockAvailability.find(
         (stock) => Number(stock.commodity_id) === Number(form.data.commodity_id) && Number(stock.depot_id) === Number(form.data.depot_id),
@@ -263,24 +291,25 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
 
     useEffect(() => {
         if (open) {
-            clearErrors();
-            setData(sale
+            const currentSale = saleRef.current;
+            formRef.current.clearErrors();
+            formRef.current.setData(currentSale
                 ? {
-                    sale_date: sale.sale_date,
-                    farmer_id: String(sale.farmer_id),
-                    commodity_id: String(sale.commodity_id),
-                    depot_id: String(sale.depot_id),
-                    zone_id: String(sale.zone_id),
-                    distributor: sale.distributor,
-                    quantity: String(sale.quantity),
-                    price_per_unit: String(sale.price_per_unit),
-                    paid_amount: String(sale.paid_amount),
-                    payment_status: sale.payment_status,
+                    sale_date: currentSale.sale_date,
+                    farmer_id: String(currentSale.farmer_id),
+                    commodity_id: String(currentSale.commodity_id),
+                    depot_id: String(currentSale.depot_id),
+                    zone_id: String(currentSale.zone_id),
+                    distributor: currentSale.distributor,
+                    quantity: String(currentSale.quantity),
+                    price_per_unit: String(currentSale.price_per_unit),
+                    paid_amount: String(currentSale.paid_amount),
+                    payment_status: currentSale.payment_status,
                     confirm_duplicate: false,
                 }
                 : emptySaleForm());
         }
-    }, [clearErrors, open, sale, setData]);
+    }, [open, sale?.id]);
 
     const submit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
@@ -307,6 +336,18 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
         }));
     };
 
+    const setSaleAmount = (field: 'quantity' | 'price_per_unit', value: string) => {
+        form.setData((data) => {
+            const nextData = { ...data, [field]: value };
+
+            if (nextData.payment_status === 'paid') {
+                nextData.paid_amount = calculateSaleTotal(nextData.quantity, nextData.price_per_unit).toFixed(2);
+            }
+
+            return nextData;
+        });
+    };
+
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
@@ -320,12 +361,12 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="grid gap-2">
                             <Label htmlFor="sale_date">Sale date *</Label>
-                            <Input id="sale_date" type="date" className={salesControlClass} max={new Date().toISOString().slice(0, 10)} value={form.data.sale_date} onChange={(event) => form.setData('sale_date', event.target.value)} />
+                            <Input id="sale_date" type="date" className={salesControlClass} max={new Date().toISOString().slice(0, 10)} value={form.data.sale_date} onChange={(event) => form.setData('sale_date', event.target.value)} required />
                             <InputError message={form.errors.sale_date} />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="distributor">Distributor *</Label>
-                            <Input id="distributor" className={salesControlClass} value={form.data.distributor} onChange={(event) => form.setData('distributor', event.target.value)} placeholder="e.g. Sugar Mill Distributor" />
+                            <Input id="distributor" className={salesControlClass} value={form.data.distributor} onChange={(event) => form.setData('distributor', event.target.value)} placeholder="e.g. Sugar Mill Distributor" required />
                             <InputError message={form.errors.distributor} />
                         </div>
                         <div className="grid gap-2">
@@ -362,13 +403,13 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="quantity">Quantity *</Label>
-                            <Input id="quantity" className={salesControlClass} inputMode="decimal" type="number" min="0.01" step="0.01" value={form.data.quantity} onChange={(event) => form.setData('quantity', event.target.value)} />
+                            <Input id="quantity" className={salesControlClass} inputMode="decimal" type="number" min="0.01" step="0.01" value={form.data.quantity} onChange={(event) => setSaleAmount('quantity', event.target.value)} required />
                             {form.data.commodity_id && form.data.depot_id && <p className={Number(form.data.quantity || 0) > availableQuantity ? 'text-xs text-rose-600' : 'text-xs text-slate-500'}>{formatNumber(availableQuantity)} available from this depot</p>}
                             <InputError message={form.errors.quantity} />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="price_per_unit">Unit price (₱) *</Label>
-                            <Input id="price_per_unit" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.price_per_unit} onChange={(event) => form.setData('price_per_unit', event.target.value)} />
+                            <Input id="price_per_unit" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.price_per_unit} onChange={(event) => setSaleAmount('price_per_unit', event.target.value)} required />
                             <InputError message={form.errors.price_per_unit} />
                         </div>
                     </div>
@@ -380,7 +421,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                         <div className="mt-4 grid gap-4 sm:grid-cols-2">
                             <div className="grid gap-2">
                                 <Label htmlFor="payment_status">Payment status *</Label>
-                                <select id="payment_status" value={form.data.payment_status} onChange={(event) => setPaymentStatus(event.target.value as PaymentStatus)} className={salesSelectClass}>
+                                <select id="payment_status" value={form.data.payment_status} onChange={(event) => setPaymentStatus(event.target.value as PaymentStatus)} className={salesSelectClass} required>
                                     <option value="paid">Paid in full</option>
                                     <option value="partial">Partly paid</option>
                                     <option value="unpaid">Unpaid</option>
@@ -389,7 +430,7 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
                             </div>
                             <div className="grid gap-2">
                                 <Label htmlFor="paid_amount">Amount received (₱) *</Label>
-                                <Input id="paid_amount" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.paid_amount} disabled={form.data.payment_status === 'unpaid'} onChange={(event) => form.setData('paid_amount', event.target.value)} />
+                                <Input id="paid_amount" className={salesControlClass} inputMode="decimal" type="number" min="0" step="0.01" value={form.data.paid_amount} disabled={form.data.payment_status === 'unpaid'} onChange={(event) => form.setData('paid_amount', event.target.value)} required={form.data.payment_status !== 'unpaid'} />
                                 <InputError message={form.errors.paid_amount} />
                             </div>
                         </div>
@@ -417,9 +458,85 @@ function SalesFormDialog({ open, onOpenChange, sale, options }: { open: boolean;
     );
 }
 
+function CommodityFormDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+    const form = useForm<CommodityForm>(emptyCommodityForm());
+    const formRef = useRef(form);
+    formRef.current = form;
+
+    useEffect(() => {
+        if (open) {
+            formRef.current.reset();
+            formRef.current.clearErrors();
+        }
+    }, [open]);
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        form.post(route('commodities.store'), {
+            preserveScroll: true,
+            onSuccess: () => {
+                form.reset();
+                onOpenChange(false);
+            },
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto">
+                <DialogHeader>
+                    <DialogTitle>Add commodity</DialogTitle>
+                    <DialogDescription>New commodities appear in the sale form after saving. Stock must be available at the selected depot before a sale can be recorded.</DialogDescription>
+                </DialogHeader>
+                <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>
+                    <div className="grid gap-2">
+                        <Label htmlFor="commodity_name">Name *</Label>
+                        <Input id="commodity_name" className={salesControlClass} value={form.data.name} onChange={(event) => form.setData('name', event.target.value)} required />
+                        <InputError message={form.errors.name} />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label htmlFor="commodity_category">Category *</Label>
+                        <select id="commodity_category" className={salesSelectClass} value={form.data.category} onChange={(event) => form.setData('category', event.target.value)} required>
+                            <option value="sugar_product">Sugar product</option>
+                            <option value="fertilizer">Fertilizer</option>
+                        </select>
+                        <InputError message={form.errors.category} />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label htmlFor="commodity_grade">Grade</Label>
+                        <Input id="commodity_grade" className={salesControlClass} value={form.data.grade} onChange={(event) => form.setData('grade', event.target.value)} />
+                        <InputError message={form.errors.grade} />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label htmlFor="commodity_unit">Unit *</Label>
+                        <Input id="commodity_unit" className={salesControlClass} value={form.data.unit} onChange={(event) => form.setData('unit', event.target.value)} placeholder="e.g. kg, bag" required />
+                        <InputError message={form.errors.unit} />
+                    </div>
+                    <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
+                        <Checkbox checked={form.data.is_hazardous} onCheckedChange={(checked) => form.setData('is_hazardous', checked === true)} />
+                        Hazardous material
+                    </label>
+                    <label className="flex items-center gap-2 self-end pb-2 text-sm text-slate-700">
+                        <Checkbox checked={form.data.is_active} onCheckedChange={(checked) => form.setData('is_active', checked === true)} />
+                        Available for sales
+                    </label>
+                    <DialogFooter className="sm:col-span-2">
+                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+                        <Button type="submit" disabled={form.processing}>
+                            {form.processing && <LoaderCircle className="animate-spin" />}
+                            Add commodity
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 export default function SalesDashboard({ sales, filters, metrics, charts, options, permissions, lastUpdated }: DashboardProps) {
     const { auth, flash } = usePage<SharedData & { flash: FlashData }>().props;
     const [formOpen, setFormOpen] = useState(false);
+    const [commodityFormOpen, setCommodityFormOpen] = useState(false);
     const [editingSale, setEditingSale] = useState<Sale | null>(null);
     const [saleToDelete, setSaleToDelete] = useState<Sale | null>(null);
     const [helpOpen, setHelpOpen] = useState(false);
@@ -555,7 +672,10 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                             <div className="flex flex-wrap gap-2">
                                 <Button variant="outline" size="sm" className={salesOutlineButtonClass} onClick={() => window.print()}><FileText /> Save as PDF</Button>
                                 <Button asChild variant="outline" size="sm" className={salesOutlineButtonClass}><a href={`${route('sales-dashboard.export.csv')}?${new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== null).map(([key, value]) => [key, String(value)])).toString()}`}><Download /> Export CSV</a></Button>
-                                {!isExecutiveReadOnly && <Button className="bg-[#175cd3] text-white hover:bg-[#1849a9]" size="sm" onClick={() => { setEditingSale(null); setFormOpen(true); }}><Plus /> Record sale <span className="hidden text-xs opacity-70 sm:inline">(N)</span></Button>}
+                                {!isExecutiveReadOnly && <>
+                                    <Button variant="outline" size="sm" className={salesOutlineButtonClass} onClick={() => setCommodityFormOpen(true)}><Plus /> Add commodity</Button>
+                                    <Button className="bg-[#175cd3] text-white hover:bg-[#1849a9]" size="sm" onClick={() => { setEditingSale(null); setFormOpen(true); }}><Plus /> Record sale <span className="hidden text-xs opacity-70 sm:inline">(N)</span></Button>
+                                </>}
                             </div>
                         </div>
 
@@ -676,6 +796,7 @@ export default function SalesDashboard({ sales, filters, metrics, charts, option
                 </div>
             </div>
             <SalesFormDialog open={formOpen} onOpenChange={setFormOpen} sale={editingSale} options={options} />
+            <CommodityFormDialog open={commodityFormOpen} onOpenChange={setCommodityFormOpen} />
             <DeleteDialog sale={saleToDelete} onOpenChange={(open) => !open && setSaleToDelete(null)} />
             <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} isAdmin={permissions.canManageAll} />
         </TooltipProvider>

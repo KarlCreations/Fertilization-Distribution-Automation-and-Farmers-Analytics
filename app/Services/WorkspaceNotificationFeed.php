@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class WorkspaceNotificationFeed
@@ -13,11 +14,11 @@ class WorkspaceNotificationFeed
     private const ADMIN_ROLES = ['manager', 'admin', 'operations_director'];
 
     /**
-     * @return array{unreadCount: int, items: list<array{id: int, title: string, description: string, href: string, createdAt: string, isRead: bool}>}
+     * @return array{unreadCount: int, items: list<array{id: int, title: string, description: string, href: string, createdAt: string, isRead: bool, type: string}>}
      */
     public function forUser(?User $user): array
     {
-        if ($user === null) {
+        if ($user === null || ! Schema::hasTable('erp_notification_reads')) {
             return ['unreadCount' => 0, 'items' => []];
         }
 
@@ -50,6 +51,7 @@ class WorkspaceNotificationFeed
                 'title' => $this->title($event->module, $event->action),
                 'description' => $this->description($event->module, $event->target_id, $event->action, $event->payload),
                 'href' => $this->destination($user, $event->module),
+                'type' => $user->role === 'farmer' ? 'farmer' : 'workspace',
                 'createdAt' => (string) $event->created_at,
                 'isRead' => $event->read_event_id !== null,
             ])
@@ -95,6 +97,12 @@ class WorkspaceNotificationFeed
         $modules = $this->modulesForRole($user->role);
         $query = DB::table('erp_audit_events');
 
+        if ($user->role === 'farmer') {
+            return $query->where('erp_audit_events.target_type', 'erp_farmer')
+                ->where('erp_audit_events.target_id', (string) $user->farmer_id)
+                ->whereIn('erp_audit_events.module', ['farmers', 'farmer_profile']);
+        }
+
         if ($modules !== null) {
             $query->whereIn('erp_audit_events.module', $modules);
         }
@@ -112,7 +120,7 @@ class WorkspaceNotificationFeed
         }
 
         return match ($role) {
-            'subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff' => ['farmers', 'subsidy'],
+            'subsidy', 'subsidy_staff', 'field_operations', 'field_operations_staff' => ['farmers', 'farmer_profile', 'subsidy'],
             'inventory', 'inventory_staff' => ['inventory'],
             'sales', 'sales_staff' => ['sales', 'commodities'],
             'finance', 'finance_staff' => ['finance', 'sales', 'subsidy'],
@@ -132,6 +140,7 @@ class WorkspaceNotificationFeed
             'hr' => 'Workforce',
             'system_users' => 'User account',
             'system_roles' => 'System role',
+            'farmer_profile' => 'Profile completion reminder',
             default => 'Workspace',
         };
 
@@ -170,12 +179,20 @@ class WorkspaceNotificationFeed
 
         $record = $targetId === null ? 'A record' : "Record #{$targetId}";
 
+        if ($module === 'farmer_profile' && is_array($details)) {
+            return (string) ($details['message'] ?? 'Please complete your farmer profile to access all dashboard features.');
+        }
+
         return "{$record} in ".str_replace('_', ' ', $module ?? 'workspace').'.';
     }
 
     private function destination(User $user, ?string $module): string
     {
         $isAdministrator = $user->role === null || in_array($user->role, self::ADMIN_ROLES, true);
+        if ($user->role === 'farmer') {
+            return route('farmer-dashboard', ['view' => 'profile']);
+        }
+
         $routeName = match ($module) {
             'farmers', 'subsidy' => $isAdministrator ? 'farmer-registry' : (in_array($user->role, ['field_operations', 'field_operations_staff'], true) ? 'field-operations-dashboard' : 'farmer-management-dashboard'),
             'inventory' => $isAdministrator ? 'inventory-warehouses' : 'inventory-dashboard',

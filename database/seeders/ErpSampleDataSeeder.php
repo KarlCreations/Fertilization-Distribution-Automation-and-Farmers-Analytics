@@ -12,6 +12,12 @@ class ErpSampleDataSeeder extends Seeder
      */
     public function run(): void
     {
+        if (! app()->environment('local')) {
+            $this->command?->warn('ERP sample data is only seeded in the local environment.');
+
+            return;
+        }
+
         $now = now();
         $roleIds = [];
 
